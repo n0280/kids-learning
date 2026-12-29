@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>おなじの どれかな</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  .big { margin: 10px 0; padding: 16px; }
+  .big small { display: block; font-size: 16px; font-weight: normal; margin-top: 4px; }
+  #players { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0; }
+  #players button { min-height: 60px; font-size: 22px; background: #fff; border: 3px solid #a9cdf0; border-radius: 16px; }
+  #players button[aria-pressed="true"] { background: #2f80d0; border-color: #2f80d0; color: #fff; }
+  #status { font-size: 20px; font-weight: bold; margin: 4px 0; }
+  #message { min-height: 34px; font-size: 20px; font-weight: bold; margin: 6px 0; }
+  #cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; max-width: 480px; margin: 0 auto; }
+  #cards button {
+    aspect-ratio: 1; min-width: 0; padding: 0; font-size: clamp(32px, 11vw, 56px);
+    border: 3px solid #1c5fa8; border-radius: 14px; background: #2f80d0; color: #fff;
+  }
+  #cards button.open { background: #fff; color: #22324a; }
+  #cards button.got { background: #ffe9a0; color: #22324a; border-color: #e0b020; cursor: default; }
+</style>
+</head>
+<body>
+<main>
+  <section id="start">
+    <a class="back" href="../">← もどる</a>
+    <h1>おなじの どれかな</h1>
+    <div id="players">
+      <button data-players="1">ひとりで</button>
+      <button data-players="2">ふたりで</button>
+    </div>
+    <div id="levels"></div>
+  </section>
+
+  <section id="play" hidden>
+    <button class="back" id="quit" style="background:none;border:0">← えらびなおす</button>
+    <div id="status"></div>
+    <div id="message" role="status"></div>
+    <div id="cards"></div>
+  </section>
+
+  <section id="result" hidden>
+    <h1 id="resultTitle"></h1>
+    <p id="score" style="font-size:24px"></p>
+    <button class="big" id="retry">もういちど</button>
+    <button class="big" id="again">えらびなおす</button>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const PICTURES = [..."🐶🐱🐰🐼🦁🐸🐵🐧🍎🍌🍓🍇🚗🚀⚽🌻"].map(p => [p, p]);
+// 「へ・ヘ」は 見わけが つかないので 入れない
+const HIRA = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふほまみむめもやゆよらりるれろわをん";
+const KANA = [...HIRA].map(h => [h, String.fromCharCode(h.charCodeAt(0) + 0x60)]);
+const LEVELS = [
+  { name: "え", pairs: 6, set: PICTURES },
+  { name: "え", pairs: 8, set: PICTURES },
+  { name: "ひらがなと カタカナ", pairs: 6, set: KANA },
+  { name: "ひらがなと カタカナ", pairs: 8, set: KANA },
+];
+
+let backMs = 1200; // ちがった カードを うらに もどすまでの 時間
+let players = 1, level = 0, cards = [], opened = [], turns = 0, turn = 0, got = [0, 0], locked = false, gameId = 0;
+
+function shuffle(list) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+function makeCards(lv) {
+  const { set, pairs } = LEVELS[lv];
+  return shuffle(shuffle([...set]).slice(0, pairs)
+    .flatMap(([a, b], id) => [{ id, face: a }, { id, face: b }]));
+}
+
+function show(id) {
+  for (const s of ["start", "play", "result"]) $(s).hidden = s !== id;
+}
+function drawStatus() {
+  $("status").textContent = players === 1
+    ? `めくった かいすう：${turns}かい`
+    : `${turn + 1}ばんの ひとの ばん（1ばん ${got[0]}くみ ・ 2ばん ${got[1]}くみ）`;
+}
+function drawCard(card, state) {
+  card.state = state;
+  card.button.className = state;
+  card.button.textContent = state ? card.face : "";
+  card.button.setAttribute("aria-label", `${card.no}ばんの カード ${state ? card.face : "うら"}`);
+}
+
+function startGame(lv) {
+  gameId++;
+  level = lv;
+  opened = [];
+  turns = turn = 0;
+  got = [0, 0];
+  locked = false;
+  cards = makeCards(lv);
+  $("cards").innerHTML = "";
+  cards.forEach((card, i) => {
+    card.no = i + 1;
+    card.button = document.createElement("button");
+    card.button.onclick = () => flip(card);
+    drawCard(card, "");
+    $("cards").append(card.button);
+  });
+  $("message").textContent = "カードを 2まい めくってね";
+  drawStatus();
+  show("play");
+}
+
+function flip(card) {
+  if (locked || card.state) return;
+  drawCard(card, "open");
+  opened.push(card);
+  if (opened.length < 2) {
+    $("message").textContent = "";
+    return;
+  }
+  const [a, b] = opened, id = gameId;
+  opened = [];
+  turns++;
+  if (a.id === b.id) {
+    drawCard(a, "got");
+    drawCard(b, "got");
+    got[turn]++;
+    $("message").textContent = a.face === b.face ? "そろった！" : `「${a.face}」と「${b.face}」 そろった！`;
+    drawStatus();
+    if (got[0] + got[1] < LEVELS[level].pairs) return;
+    locked = true;
+    setTimeout(() => { if (id === gameId) finish(); }, backMs);
+  } else {
+    locked = true;
+    $("message").textContent = "ちがったね。ばしょを おぼえておこう";
+    setTimeout(() => {
+      if (id !== gameId) return; // とちゅうで やめた
+      drawCard(a, "");
+      drawCard(b, "");
+      if (players === 2) turn = 1 - turn;
+      locked = false;
+      drawStatus();
+    }, backMs);
+  }
+}
+
+// 記録（いちばん すくない かいすう）はこのブラウザの中だけに保存する
+function loadBest(lv) { try { return Number(localStorage.getItem("pairs-best-" + lv)) || 0; } catch { return 0; } }
+function saveBest(lv, n) { try { localStorage.setItem("pairs-best-" + lv, n); } catch {} }
+
+function finish() {
+  if (players === 1) {
+    const best = Math.min(loadBest(level) || Infinity, turns);
+    saveBest(level, best);
+    $("resultTitle").textContent = "ぜんぶ そろった！";
+    $("score").textContent = `${turns}かいで できたよ（いちばん すくないのは ${best}かい）`;
+  } else {
+    $("resultTitle").textContent = got[0] === got[1] ? "ひきわけ！" : `${got[0] > got[1] ? 1 : 2}ばんの ひとの かち！`;
+    $("score").textContent = `1ばん ${got[0]}くみ ・ 2ばん ${got[1]}くみ`;
+  }
+  show("result");
+}
+
+function toStart() {
+  gameId++;
+  for (const b of document.querySelectorAll("[data-players]")) {
+    b.setAttribute("aria-pressed", Number(b.dataset.players) === players);
+  }
+  $("levels").innerHTML = "";
+  LEVELS.forEach((lv, i) => {
+    const b = document.createElement("button");
+    const best = players === 1 && loadBest(i);
+    b.className = "big";
+    b.innerHTML = `${lv.name}<small>${lv.pairs * 2}まい${best ? `　いちばん すくないのは ${best}かい` : ""}</small>`;
+    b.onclick = () => startGame(i);
+    $("levels").append(b);
+  });
+  show("start");
+}
+
+for (const b of document.querySelectorAll("[data-players]")) {
+  b.onclick = () => { players = Number(b.dataset.players); toStart(); };
+}
+$("quit").onclick = toStart;
+$("again").onclick = toStart;
+$("retry").onclick = () => startGame(level);
+toStart();
+</script>
+</body>
+</html>

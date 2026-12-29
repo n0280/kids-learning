@@ -5,15 +5,29 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>まなびの ひろば</title>
 <link rel="stylesheet" href="style.css">
+<style>
+  h2 { font-size: 24px; margin: 28px 0 10px; text-align: left; }
+  .card { padding: 18px; margin: 10px 0; }
+</style>
 </head>
 <body>
 <main>
   <h1>まなびの ひろば</h1>
-  <!-- 教材を増やしたら、ここに card を1つ足す -->
-  <a class="card" href="make-ten/">10を つくろう<small>あと いくつで 10に なるかな？</small></a>
-  <a class="card" href="robot/">やじるしロボット<small>やじるしを ならべて ゴールへ いこう</small></a>
-  <a class="card" href="clock/">とけいを よもう<small>いま なんじ なんぷん？</small></a>
-  <a class="card" href="money/">おかねを かぞえよう<small>おみせやさんで おかいものも できるよ</small></a>
+  <!-- 教材を増やしたら、あてはまる section に card を1つ足す -->
+  <section>
+    <h2>🎮 ゲーム</h2>
+    <a class="card" href="pairs/">おなじの どれかな<small>カードを めくって ペアを さがそう</small></a>
+  </section>
+  <section>
+    <h2>✏️ べんきょう</h2>
+    <a class="card" href="make-ten/">10を つくろう<small>あと いくつで 10に なるかな？</small></a>
+    <a class="card" href="clock/">とけいを よもう<small>いま なんじ なんぷん？</small></a>
+    <a class="card" href="money/">おかねを かぞえよう<small>おみせやさんで おかいものも できるよ</small></a>
+  </section>
+  <section>
+    <h2>🤖 プログラミング</h2>
+    <a class="card" href="robot/">やじるしロボット<small>やじるしを ならべて ゴールへ いこう</small></a>
+  </section>
 </main>
 </body>
 </html>
