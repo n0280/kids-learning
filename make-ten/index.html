@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10を つくろう</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  #count { font-size: 18px; }
+  #question { font-size: 38px; font-weight: bold; margin: 12px 0; }
+  #blank { display: inline-block; min-width: 1.6em; background: #fff; border: 3px dashed #6b8fb5; border-radius: 12px; }
+  #frame { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; max-width: 340px; margin: 0 auto; }
+  #frame i { aspect-ratio: 1; background: #fff; border: 3px solid #a9cdf0; border-radius: 12px; }
+  #frame i.a { background: #2f80d0; border-color: #2f80d0; }
+  #frame i.b { background: #ff9838; border-color: #ff9838; }
+  #message { min-height: 60px; margin: 12px 0; font-size: 22px; font-weight: bold; }
+  #keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  #keys button { min-height: 64px; font-size: 30px; background: #fff; border: 3px solid #a9cdf0; border-radius: 16px; }
+  #keys button:disabled { opacity: .35; cursor: default; }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="../">← もどる</a>
+
+  <section id="start">
+    <h1>10を つくろう</h1>
+    <button class="big" data-hint="1">ますを みながら やる</button>
+    <button class="big" data-hint="0">かずだけで やる</button>
+    <p id="best"></p>
+  </section>
+
+  <section id="game" hidden>
+    <div id="count"></div>
+    <div id="question"><span id="num"></span> と <span id="blank">？</span> で 10</div>
+    <div id="frame" aria-hidden="true"></div>
+    <div id="message" role="status"></div>
+    <div id="keys"></div>
+    <button class="big" id="next" hidden>つぎへ</button>
+  </section>
+
+  <section id="result" hidden>
+    <h1>10もん できたね！</h1>
+    <p id="score" style="font-size:24px"></p>
+    <button class="big" id="again">もういちど</button>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const TOTAL = 10;
+let hint = true, questions = [], index = 0, firstTry = 0, missed = false;
+
+function shuffle(list) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+// 1〜9を1回ずつ出し、最後の1問は直前と違う数にする
+function makeQuestions() {
+  const list = shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  list.push(list[Math.floor(Math.random() * 8)]);
+  return list;
+}
+
+function show(id) {
+  for (const s of ["start", "game", "result"]) $(s).hidden = s !== id;
+}
+
+// 記録はこのブラウザの中だけに保存する（使えない設定でも遊べる）
+function bestKey() { return "make-ten-best-" + (hint ? "hint" : "number"); }
+function loadBest() { try { return Number(localStorage.getItem(bestKey())) || 0; } catch { return 0; } }
+function saveBest(n) { try { localStorage.setItem(bestKey(), n); } catch {} }
+
+function drawFrame(filled, added) {
+  $("frame").innerHTML = "";
+  for (let i = 0; i < 10; i++) {
+    const cell = document.createElement("i");
+    if (i < filled) cell.className = "a";
+    else if (i < filled + added) cell.className = "b";
+    $("frame").append(cell);
+  }
+}
+
+function ask() {
+  const n = questions[index];
+  missed = false;
+  $("count").textContent = `${index + 1}もんめ ／ ${TOTAL}もん`;
+  $("num").textContent = n;
+  $("blank").textContent = "？";
+  $("message").textContent = "";
+  $("frame").hidden = !hint;
+  drawFrame(n, 0);
+  $("next").hidden = true;
+  $("keys").hidden = false;
+  for (const b of $("keys").children) b.disabled = false;
+}
+
+function answer(value, button) {
+  const n = questions[index];
+  if (n + value === 10) {
+    if (!missed) firstTry++;
+    $("blank").textContent = value;
+    $("frame").hidden = false;
+    drawFrame(n, value);
+    $("message").textContent = `せいかい！ ${n} と ${value} で 10`;
+    $("keys").hidden = true;
+    $("next").hidden = false;
+    $("next").focus();
+  } else {
+    missed = true;
+    button.disabled = true;
+    $("frame").hidden = false; // まちがえたら、ますを見せて数えられるようにする
+    $("message").textContent = `${n} と ${value} だと ${n + value}。しろい ますを かぞえてみよう`;
+  }
+}
+
+function start() {
+  questions = makeQuestions();
+  index = 0;
+  firstTry = 0;
+  show("game");
+  ask();
+}
+
+for (let v = 1; v <= 9; v++) {
+  const b = document.createElement("button");
+  b.textContent = v;
+  b.onclick = () => answer(v, b);
+  $("keys").append(b);
+}
+for (const b of document.querySelectorAll("[data-hint]")) {
+  b.onclick = () => { hint = b.dataset.hint === "1"; start(); };
+}
+$("next").onclick = () => {
+  index++;
+  if (index < TOTAL) return ask();
+  const best = Math.max(loadBest(), firstTry);
+  saveBest(best);
+  $("score").textContent = `1かいで できたのは ${firstTry}もん（いちばん よかったのは ${best}もん）`;
+  show("result");
+};
+$("again").onclick = () => show("start");
+</script>
+</body>
+</html>
