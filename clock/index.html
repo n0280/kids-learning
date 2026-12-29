@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>とけいを よもう</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  .big { margin: 12px 0; }
+  .big small { display: block; font-size: 16px; font-weight: normal; margin-top: 4px; }
+  #free { background: #fff; border: 3px solid #a9cdf0; }
+  #count { font-size: 18px; }
+  #clock { display: block; width: min(100%, 320px); margin: 6px auto; }
+  #clock text { font-weight: bold; text-anchor: middle; dominant-baseline: central; fill: #22324a; }
+  #clock .minute { font-size: 9px; fill: #1c5fa8; }
+  #legend { font-size: 18px; font-weight: bold; margin: 4px 0; }
+  .short { color: #c62828; }
+  .long { color: #1c5fa8; }
+  #message { min-height: 58px; margin: 6px 0; font-size: 20px; font-weight: bold; }
+  #time { font-size: 32px; font-weight: bold; margin: 10px 0; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid button { min-height: 64px; font-size: 24px; background: #fff; border: 3px solid #a9cdf0; border-radius: 16px; }
+  .grid button:disabled { opacity: .35; cursor: default; }
+</style>
+</head>
+<body>
+<main>
+  <section id="start">
+    <a class="back" href="../">← もどる</a>
+    <h1>とけいを よもう</h1>
+    <button class="big" id="free">とけいを うごかしてみる</button>
+    <div id="levels"></div>
+  </section>
+
+  <section id="play" hidden>
+    <button class="back" id="quit" style="background:none;border:0">← えらびなおす</button>
+    <div id="count"></div>
+    <svg id="clock" viewBox="0 0 220 220" role="img" aria-label="とけい"></svg>
+    <div id="legend"><span class="short">みじかい はり＝じ</span>　<span class="long">ながい はり＝ふん</span></div>
+    <div id="quiz">
+      <div id="message" role="status"></div>
+      <div id="choices" class="grid"></div>
+      <button class="big" id="next" hidden>つぎへ</button>
+    </div>
+    <div id="mover">
+      <div id="time" role="status"></div>
+      <div id="moves" class="grid"></div>
+    </div>
+  </section>
+
+  <section id="result" hidden>
+    <h1>10もん できたね！</h1>
+    <p id="score" style="font-size:24px"></p>
+    <button class="big" id="again">もういちど</button>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const TOTAL = 10;
+// step=ながい はりの きざみ。half は「はん」と よむ レベル
+const LEVELS = [
+  { name: "なんじ", sample: "3じ", minutes: () => 0 },
+  { name: "なんじ はん", sample: "3じ・3じはん", half: true, minutes: () => pick([0, 30, 30]) },
+  { name: "5ふんずつ", sample: "3じ25ふん", step: 5, minutes: () => 5 * (1 + rand(11)) },
+  { name: "1ぷんずつ", sample: "3じ27ふん", step: 1, minutes: () => 1 + rand(59) },
+];
+let level = 0, questions = [], index = 0, firstTry = 0, missed = false;
+let freeTime = 3 * 60; // 0〜719（12じかんを ふんで あらわす）
+
+function rand(n) { return Math.floor(Math.random() * n); }
+function pick(list) { return list[rand(list.length)]; }
+function shuffle(list) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = rand(i + 1);
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+// 時刻は「12時からの分」で持つ
+const wrap = t => ((t % 720) + 720) % 720;
+const hourOf = t => Math.floor(t / 60) || 12;
+const minuteOf = t => t % 60;
+function minuteText(m) { return m + ([2, 5, 7, 9].includes(m % 10) ? "ふん" : "ぷん"); }
+function read(t, half) {
+  const h = hourOf(t) + "じ", m = minuteOf(t);
+  if (m === 0) return h;
+  return h + (half && m === 30 ? "はん" : minuteText(m));
+}
+
+function drawClock(t, showMinutes) {
+  const at = (deg, r) => {
+    const a = (deg - 90) * Math.PI / 180;
+    return [110 + r * Math.cos(a), 110 + r * Math.sin(a)].map(v => v.toFixed(2));
+  };
+  const line = (deg, from, to, color, width) => {
+    const [x1, y1] = at(deg, from), [x2, y2] = at(deg, to);
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="${width}" stroke-linecap="round"/>`;
+  };
+  let s = `<circle cx="110" cy="110" r="92" fill="#fff" stroke="#22324a" stroke-width="4"/>`;
+  for (let i = 0; i < 60; i++) s += line(i * 6, i % 5 ? 85 : 81, 88, "#22324a", i % 5 ? 1 : 2.5);
+  for (let i = 1; i <= 12; i++) {
+    const [x, y] = at(i * 30, 66);
+    s += `<text x="${x}" y="${y}" font-size="18">${i}</text>`;
+    if (showMinutes) {
+      const [mx, my] = at(i * 30, 102);
+      s += `<text class="minute" x="${mx}" y="${my}">${i * 5 % 60}</text>`;
+    }
+  }
+  s += line(t / 2, 0, 42, "#c62828", 8) + line(minuteOf(t) * 6, 0, 78, "#1c5fa8", 4);
+  s += `<circle cx="110" cy="110" r="6" fill="#22324a"/>`;
+  $("clock").innerHTML = s;
+}
+
+function makeQuestions(lv) {
+  const set = new Set();
+  while (set.size < TOTAL) set.add(rand(12) * 60 + LEVELS[lv].minutes());
+  return shuffle([...set]);
+}
+
+// まちがえやすい答え（1時間ずれ・はりの読みちがい・5分ずれ）を混ぜて4つにする
+function makeChoices(t, lv) {
+  const m = minuteOf(t), { step, half } = LEVELS[lv];
+  let wrong;
+  if (step) {
+    const swapped = (Math.round(m / 5) % 12) * 60 + (hourOf(t) % 12) * 5;
+    wrong = [wrap(t + 60), wrap(t - 60), swapped, t - m + (m + step) % 60, t - m + (m + 60 - step) % 60];
+  } else if (half) {
+    wrong = [wrap(t + 60), wrap(t - 60), wrap(t + 30), wrap(t - 30)];
+  } else {
+    wrong = [wrap(t + 60), wrap(t - 60), wrap(t + 360), wrap(t + 120)];
+  }
+  wrong = shuffle([...new Set(wrong)].filter(w => w !== t)).slice(0, 3);
+  return shuffle([t, ...wrong]);
+}
+
+function hintText(t, chosen) {
+  const h = hourOf(t), m = minuteOf(t);
+  if (hourOf(chosen) !== h) {
+    return m === 0
+      ? "みじかい はりが さしている かずを みてみよう"
+      : `みじかい はりは ${h}と ${h % 12 + 1}の あいだ。とおりすぎた かずを よもう`;
+  }
+  if (LEVELS[level].half) return "ながい はりが 12なら ちょうど、6なら はん だよ";
+  return "ながい はりを みてみよう。そとがわの あおい かずが ヒントだよ";
+}
+
+function show(id) {
+  for (const s of ["start", "play", "result"]) $(s).hidden = s !== id;
+}
+
+function ask() {
+  const t = questions[index];
+  missed = false;
+  $("count").textContent = `${index + 1}もんめ ／ ${TOTAL}もん`;
+  $("message").textContent = "とけいは なんじかな？";
+  $("next").hidden = true;
+  $("choices").hidden = false;
+  drawClock(t, false);
+  $("choices").innerHTML = "";
+  for (const c of makeChoices(t, level)) {
+    const b = document.createElement("button");
+    b.textContent = read(c, LEVELS[level].half);
+    b.onclick = () => answer(c, b);
+    $("choices").append(b);
+  }
+}
+
+function answer(chosen, button) {
+  const t = questions[index];
+  if (chosen === t) {
+    if (!missed) firstTry++;
+    $("message").textContent = `せいかい！ ${read(t, LEVELS[level].half)}`;
+    $("choices").hidden = true;
+    $("next").hidden = false;
+    $("next").focus();
+  } else {
+    missed = true;
+    button.disabled = true;
+    if (LEVELS[level].step) drawClock(t, true);
+    $("message").textContent = hintText(t, chosen);
+  }
+}
+
+function startQuiz(lv) {
+  level = lv;
+  questions = makeQuestions(lv);
+  index = 0;
+  firstTry = 0;
+  show("play");
+  $("quiz").hidden = false;
+  $("mover").hidden = true;
+  ask();
+}
+
+function drawFree() {
+  drawClock(freeTime, true);
+  $("time").textContent = read(freeTime) + (minuteOf(freeTime) === 30 ? `（${read(freeTime, true)}）` : "");
+}
+function startFree() {
+  show("play");
+  $("count").textContent = "ボタンを おすと はりが うごくよ";
+  $("quiz").hidden = true;
+  $("mover").hidden = false;
+  drawFree();
+}
+
+// 記録はこのブラウザの中だけに保存する（使えない設定でも遊べる）
+function loadBest(lv) { try { return Number(localStorage.getItem("clock-best-" + lv)) || 0; } catch { return 0; } }
+function saveBest(lv, n) { try { localStorage.setItem("clock-best-" + lv, n); } catch {} }
+
+function toStart() {
+  $("levels").innerHTML = "";
+  LEVELS.forEach((lv, i) => {
+    const b = document.createElement("button");
+    const best = loadBest(i);
+    b.className = "big";
+    b.innerHTML = `${lv.name}<small>${lv.sample}${best ? `　いちばん よかったのは ${best}もん` : ""}</small>`;
+    b.onclick = () => startQuiz(i);
+    $("levels").append(b);
+  });
+  show("start");
+}
+
+for (const [text, d] of [["1じかん もどす", -60], ["1じかん すすめる", 60], ["5ふん もどす", -5], ["5ふん すすめる", 5], ["1ぷん もどす", -1], ["1ぷん すすめる", 1]]) {
+  const b = document.createElement("button");
+  b.textContent = text;
+  b.style.fontSize = "19px";
+  b.onclick = () => { freeTime = wrap(freeTime + d); drawFree(); };
+  $("moves").append(b);
+}
+$("free").onclick = startFree;
+$("quit").onclick = toStart;
+$("again").onclick = toStart;
+$("next").onclick = () => {
+  index++;
+  if (index < TOTAL) return ask();
+  const best = Math.max(loadBest(level), firstTry);
+  saveBest(level, best);
+  $("score").textContent = `1かいで できたのは ${firstTry}もん（いちばん よかったのは ${best}もん）`;
+  show("result");
+};
+toStart();
+</script>
+</body>
+</html>
