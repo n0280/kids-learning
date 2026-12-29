@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>やじるしロボット</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  #stages { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  #stages button, #arrows button { min-height: 64px; font-size: 28px; background: #fff; border: 3px solid #a9cdf0; border-radius: 16px; }
+  #stages button.done { background: #ffe9a0; border-color: #e0b020; }
+  #stages small { display: block; min-height: 20px; font-size: 14px; }
+  #title { font-size: 24px; margin: 4px 0 10px; }
+  #board { display: grid; gap: 4px; margin: 0 auto; }
+  #board div { aspect-ratio: 1; display: grid; place-items: center; background: #fff; border-radius: 8px; font-size: 30px; }
+  #board .wall { background: #6b7f99; }
+  #board .robot { background: #ffe9a0; }
+  #message { min-height: 56px; margin: 8px 0; font-size: 20px; font-weight: bold; }
+  #program { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+  #program button { width: 52px; height: 52px; font-size: 26px; background: #2f80d0; color: #fff; border: 4px solid #2f80d0; border-radius: 12px; }
+  #program button.empty { background: transparent; border: 3px dashed #6b8fb5; }
+  #program button.now { border-color: #ff9838; background: #ffd84d; color: #22324a; }
+  #program button.bad { border-color: #c62828; background: #ffd9d9; color: #22324a; }
+  #arrows { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
+  #tools { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
+  #clear { background: #fff; border: 3px solid #a9cdf0; }
+  button:disabled { cursor: default; }
+  #arrows button:disabled, #tools button:disabled { opacity: .4; }
+</style>
+</head>
+<body>
+<main>
+  <section id="select">
+    <a class="back" href="../">← もどる</a>
+    <h1>やじるしロボット</h1>
+    <p>やじるしを ならべて、ロボットを ゴールへ つれていこう</p>
+    <div id="stages"></div>
+  </section>
+
+  <section id="play" hidden>
+    <button class="back" id="quit" style="background:none;border:0">← ステージを えらぶ</button>
+    <div id="title"></div>
+    <div id="board" role="img"></div>
+    <div id="message" role="status"></div>
+    <div id="program"></div>
+    <div id="arrows"></div>
+    <div id="tools">
+      <button class="big" id="clear">ぜんぶ けす</button>
+      <button class="big" id="run">うごかす</button>
+    </div>
+    <button class="big" id="next" hidden></button>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const DIRS = {
+  U: { mark: "↑", name: "うえ", dr: -1, dc: 0 },
+  D: { mark: "↓", name: "した", dr: 1, dc: 0 },
+  L: { mark: "←", name: "ひだり", dr: 0, dc: -1 },
+  R: { mark: "→", name: "みぎ", dr: 0, dc: 1 },
+};
+
+// S=スタート G=ゴール #=かべ .=ゆか
+// slots=ならべられる数  repeat=ならべた れつを くりかえす回数
+const LEVELS = [
+  { slots: 4, map: ["...", "S.G", "..."] },
+  { slots: 6, map: ["S..", "...", "..G"] },
+  { slots: 6, map: ["..S", "...", "G.."] },
+  { slots: 8, map: ["S#..", ".#..", ".#..", "...G"] },
+  { slots: 8, map: ["S..#", "##..", "G...", "####"] },
+  { slots: 10, map: ["S.#..", "#.#.G", "#.#..", "#...#", "#####"] },
+  { slots: 1, repeat: 3, map: ["....", "S..G", "...."] },
+  { slots: 2, repeat: 3, map: ["S.##", "#..#", "##..", "###G"] },
+  { slots: 4, repeat: 2, map: [".....", "S#.#G"] },
+  { slots: 3, repeat: 3, map: ["S..####", "##...##", "####...", "######G"] },
+];
+
+let stepMs = 450;
+let stage = 0, program = [], pos, running = false, runId = 0;
+
+// クリアの記録はこのブラウザの中だけに保存する（使えない設定でも遊べる）
+const KEY = "robot-cleared";
+let cleared = [];
+try { cleared = JSON.parse(localStorage.getItem(KEY)) || []; } catch {}
+
+function find(map, mark) {
+  const r = map.findIndex(row => row.includes(mark));
+  return { r, c: map[r].indexOf(mark) };
+}
+function move(map, p, key) {
+  const r = p.r + DIRS[key].dr, c = p.c + DIRS[key].dc;
+  const cell = map[r]?.[c];
+  return cell === undefined || cell === "#" ? null : { r, c };
+}
+
+function drawStages() {
+  $("stages").innerHTML = "";
+  LEVELS.forEach((level, i) => {
+    const b = document.createElement("button");
+    const done = cleared.includes(i);
+    b.innerHTML = `${i + 1}<small>${done ? "できた" : level.repeat ? "くりかえし" : ""}</small>`;
+    b.classList.toggle("done", done);
+    b.onclick = () => open(i);
+    $("stages").append(b);
+  });
+}
+
+function drawBoard() {
+  const { map } = LEVELS[stage];
+  const cols = map[0].length;
+  $("board").style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+  $("board").style.maxWidth = Math.min(cols * 68, 380) + "px";
+  $("board").innerHTML = "";
+  map.forEach((row, r) => [...row].forEach((cell, c) => {
+    const d = document.createElement("div");
+    if (cell === "#") d.className = "wall";
+    if (cell === "G") d.textContent = "🏁";
+    if (pos.r === r && pos.c === c) { d.className = "robot"; d.textContent = "🤖"; }
+    $("board").append(d);
+  }));
+  const g = find(map, "G");
+  $("board").setAttribute("aria-label",
+    `ロボットは うえから${pos.r + 1} ひだりから${pos.c + 1}、ゴールは うえから${g.r + 1} ひだりから${g.c + 1}`);
+}
+
+function drawProgram(mark = -1, kind = "now") {
+  const { slots } = LEVELS[stage];
+  $("program").innerHTML = "";
+  for (let i = 0; i < slots; i++) {
+    const b = document.createElement("button");
+    if (i < program.length) {
+      b.textContent = DIRS[program[i]].mark;
+      b.setAttribute("aria-label", `${i + 1}ばんめ ${DIRS[program[i]].name}を けす`);
+      if (i === mark) b.className = kind;
+      b.disabled = running;
+      b.onclick = () => { program.splice(i, 1); edited(); };
+    } else {
+      b.className = "empty";
+      b.disabled = true;
+      b.setAttribute("aria-label", "あいている");
+    }
+    $("program").append(b);
+  }
+  for (const b of $("arrows").children) b.disabled = running || program.length >= slots;
+  $("run").disabled = $("clear").disabled = running || !program.length;
+}
+
+// ならべかえたら、ロボットを スタートに もどす
+function edited() {
+  pos = find(LEVELS[stage].map, "S");
+  $("message").textContent = "";
+  $("tools").hidden = $("arrows").hidden = false;
+  $("next").hidden = true;
+  drawBoard();
+  drawProgram();
+}
+
+function open(i) {
+  runId++;
+  running = false;
+  stage = i;
+  program = [];
+  const { repeat } = LEVELS[i];
+  $("title").textContent = `ステージ ${i + 1}` + (repeat ? `：ならべた れつを ${repeat}かい くりかえすよ` : "");
+  $("select").hidden = true;
+  $("play").hidden = false;
+  edited();
+  $("message").textContent = "やじるしを おしてね。ならべた やじるしを おすと けせるよ";
+}
+
+function finish(text, mark) {
+  running = false;
+  $("message").textContent = text;
+  drawProgram(mark, "bad");
+}
+
+async function run() {
+  const { map, repeat = 1 } = LEVELS[stage];
+  const goal = find(map, "G");
+  const id = ++runId;
+  edited();
+  running = true;
+  for (let n = 1; n <= repeat; n++) {
+    for (let i = 0; i < program.length; i++) {
+      if (repeat > 1) $("message").textContent = `${n}かいめ`;
+      drawProgram(i);
+      await new Promise(done => setTimeout(done, stepMs));
+      if (id !== runId) return; // とちゅうで ステージを かえた
+      const to = move(map, pos, program[i]);
+      if (!to) return finish(`${i + 1}ばんめの やじるしで ぶつかったよ。なおしてみよう`, i);
+      pos = to;
+      drawBoard();
+      if (pos.r === goal.r && pos.c === goal.c) return win();
+    }
+  }
+  finish("ゴールまで いけなかったよ。どこを なおすと いいかな？", -1);
+}
+
+function win() {
+  finish("ゴール！ やったね！", -1);
+  if (!cleared.includes(stage)) cleared.push(stage);
+  try { localStorage.setItem(KEY, JSON.stringify(cleared)); } catch {}
+  $("tools").hidden = $("arrows").hidden = true;
+  $("next").textContent = stage + 1 < LEVELS.length ? "つぎの ステージへ" : "ステージを えらぶ";
+  $("next").hidden = false;
+  $("next").focus();
+}
+
+function backToSelect() {
+  runId++;
+  running = false;
+  $("play").hidden = true;
+  $("select").hidden = false;
+  drawStages();
+}
+
+for (const key of ["L", "U", "D", "R"]) {
+  const b = document.createElement("button");
+  b.textContent = DIRS[key].mark;
+  b.setAttribute("aria-label", DIRS[key].name);
+  b.onclick = () => { program.push(key); edited(); };
+  $("arrows").append(b);
+}
+$("run").onclick = run;
+$("clear").onclick = () => { program = []; edited(); };
+$("quit").onclick = backToSelect;
+$("next").onclick = () => stage + 1 < LEVELS.length ? open(stage + 1) : backToSelect();
+drawStages();
+</script>
+</body>
+</html>
