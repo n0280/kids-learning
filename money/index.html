@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>おかねを かぞえよう</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  h2 { font-size: 22px; margin: 22px 0 8px; }
+  .big { margin: 10px 0; padding: 16px; }
+  .big small { display: block; font-size: 16px; font-weight: normal; margin-top: 4px; }
+  #count { font-size: 18px; }
+  .coin {
+    display: inline-grid; vertical-align: top; place-items: center; width: 56px; height: 56px; padding: 0; margin: 3px;
+    border-radius: 50%; border: 3px solid; font-size: 20px; font-weight: bold; color: #22324a;
+  }
+  .c1 { background: #f1f3f5; border-color: #a3abb5; }
+  .c5 { background: #f3d774; border-color: #a8851c; }
+  .c10 { background: #dc9c6c; border-color: #8c4f24; }
+  .c50 { background: #d5dbe2; border-color: #6f7b89; }
+  .c100 { background: #c3ccd6; border-color: #56616e; }
+  .c500 { background: #ecd493; border-color: #8a6d1d; }
+  /* 5円と50円は まんなかに あながある */
+  .c5, .c50 { background-image: radial-gradient(circle at 50% 24%, #fff 0 5px, #22324a 5px 6px, transparent 6px); align-items: end; padding-bottom: 7px; }
+  .c500, .c100 { font-size: 18px; }
+  .tray { min-height: 134px; padding: 8px; background: #fff; border: 3px solid #a9cdf0; border-radius: 16px; margin: 8px 0; }
+  #item { font-size: 26px; font-weight: bold; margin: 6px 0; }
+  #item span { font-size: 48px; vertical-align: middle; }
+  #message { min-height: 58px; margin: 6px 0; font-size: 20px; font-weight: bold; line-height: 1.4; white-space: pre-line; }
+  #choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  #choices button { min-height: 64px; font-size: 26px; background: #fff; border: 3px solid #a9cdf0; border-radius: 16px; }
+  #choices button:disabled, #pay:disabled { opacity: .35; cursor: default; }
+  #wallet .coin { width: 64px; height: 64px; }
+</style>
+</head>
+<body>
+<main>
+  <section id="start">
+    <a class="back" href="../">← もどる</a>
+    <h1>おかねを かぞえよう</h1>
+    <h2>いくらかな？</h2>
+    <div id="countLevels"></div>
+    <h2>おかいもの</h2>
+    <div id="shopLevels"></div>
+  </section>
+
+  <section id="play" hidden>
+    <button class="back" id="quit" style="background:none;border:0">← えらびなおす</button>
+    <div id="count"></div>
+    <div id="item"></div>
+    <div id="tray" class="tray"></div>
+    <div id="message" role="status"></div>
+    <div id="choices"></div>
+    <div id="shop">
+      <div id="wallet"></div>
+      <button class="big" id="pay">はらう</button>
+    </div>
+    <button class="big" id="next" hidden>つぎへ</button>
+  </section>
+
+  <section id="result" hidden>
+    <h1 id="resultTitle"></h1>
+    <p id="score" style="font-size:24px"></p>
+    <button class="big" id="again">もういちど</button>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+// max=かぞえる もんだいで だす コインの まいすう（コインごとの さいだい）
+// price=おかいものの ねだん [いちばん やすい, いちばん たかい, きざみ]
+const LEVELS = [
+  { name: "10えんと 1えん", max: { 10: 5, 1: 6 }, price: [11, 59, 1] },
+  { name: "50えんと 5えんも", max: { 50: 1, 10: 4, 5: 1, 1: 4 }, price: [12, 99, 1] },
+  { name: "500えんまで ぜんぶ", max: { 500: 1, 100: 4, 50: 1, 10: 4, 5: 1, 1: 3 }, price: [110, 990, 10] },
+];
+const TOTALS = { count: 10, shop: 5 };
+const ITEMS = [
+  [["🍬", "あめ"], ["🍪", "クッキー"], ["🍭", "ペロペロキャンディ"], ["🎈", "ふうせん"], ["🍡", "だんご"], ["🍘", "おせんべい"]],
+  [["🍫", "チョコ"], ["🍌", "バナナ"], ["🍩", "ドーナツ"], ["🥕", "にんじん"], ["🍙", "おにぎり"], ["🥛", "ぎゅうにゅう"]],
+  [["🍎", "りんご"], ["🍞", "パン"], ["🍓", "いちご"], ["🍦", "アイス"], ["📒", "ノート"], ["🌻", "おはな"]],
+];
+const MAX_TRAY = 20;
+
+let mode = "count", level = 0, questions = [], index = 0, firstTry = 0, missed = false;
+let tray = [];
+
+function rand(n) { return Math.floor(Math.random() * n); }
+function shuffle(list) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = rand(i + 1);
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+const sum = coins => coins.reduce((a, b) => a + b, 0);
+const kinds = lv => Object.keys(LEVELS[lv].max).map(Number).sort((a, b) => b - a);
+
+// かぞえる もんだい：2しゅるい いじょうの コインを、おおきい じゅんに ならべる
+function makeCoins(lv) {
+  while (true) {
+    const coins = kinds(lv).flatMap(k => Array(rand(LEVELS[lv].max[k] + 1)).fill(k));
+    if (new Set(coins).size >= 2 && coins.length >= 3) return coins;
+  }
+}
+
+function makeQuestions(m, lv) {
+  const list = [], used = new Set();
+  const items = shuffle([...ITEMS[lv]]);
+  while (list.length < TOTALS[m]) {
+    let q;
+    if (m === "count") {
+      q = { coins: makeCoins(lv) };
+      q.price = sum(q.coins);
+    } else {
+      const [min, max, step] = LEVELS[lv].price;
+      q = { price: min + step * rand((max - min) / step + 1), item: items[list.length] };
+    }
+    if (used.has(q.price)) continue;
+    used.add(q.price);
+    list.push(q);
+  }
+  return list;
+}
+
+// まちがえやすい答え（1まい ちがい・コインの まいすうを そのまま答える）を混ぜて4つにする
+function makeChoices(coins) {
+  const total = sum(coins);
+  const near = [...new Set(coins)].flatMap(k => [total + k, total - k]);
+  const wrong = new Set(shuffle([...near, coins.length]).filter(v => v > 0 && v !== total));
+  for (let d = 1; wrong.size < 3; d++) wrong.add(total + d);
+  return shuffle([total, ...[...wrong].slice(0, 3)]);
+}
+
+function coinHint(coins) {
+  return [...new Set(coins)].map(k => {
+    const n = coins.filter(c => c === k).length;
+    return `${k}えんが ${n}まいで ${k * n}えん`;
+  }).join("\n") + "\nぜんぶ たすと？";
+}
+
+function coin(value, onclick) {
+  const c = document.createElement(onclick ? "button" : "span");
+  c.className = `coin c${value}`;
+  c.textContent = value;
+  c.setAttribute("aria-label", `${value}えん`);
+  if (onclick) c.onclick = onclick;
+  else c.setAttribute("role", "img");
+  return c;
+}
+
+function show(id) {
+  for (const s of ["start", "play", "result"]) $(s).hidden = s !== id;
+}
+
+function drawTray(locked) {
+  $("tray").innerHTML = "";
+  tray.forEach((v, i) => $("tray").append(coin(v, locked ? null : () => {
+    tray.splice(i, 1);
+    $("message").textContent = "";
+    drawTray();
+  })));
+  $("pay").disabled = !tray.length;
+}
+
+function ask() {
+  const q = questions[index];
+  const shopping = mode === "shop";
+  missed = false;
+  $("count").textContent = `${index + 1}もんめ ／ ${TOTALS[mode]}もん`;
+  $("next").hidden = true;
+  $("shop").hidden = !shopping;
+  $("choices").hidden = shopping;
+  if (shopping) {
+    $("item").innerHTML = `<span>${q.item[0]}</span> ${q.item[1]}　${q.price}えん`;
+    $("message").textContent = "したの おかねを おして、ぴったり はらおう。\nだした おかねを おすと もどせるよ";
+    tray = [];
+    drawTray();
+  } else {
+    $("item").textContent = "ぜんぶで いくらかな？";
+    $("message").textContent = "";
+    tray = q.coins;
+    drawTray(true);
+    $("choices").innerHTML = "";
+    for (const v of makeChoices(q.coins)) {
+      const b = document.createElement("button");
+      b.textContent = `${v}えん`;
+      b.onclick = () => answer(v, b);
+      $("choices").append(b);
+    }
+  }
+}
+
+function correct(text) {
+  if (!missed) firstTry++;
+  $("message").textContent = text;
+  $("choices").hidden = $("shop").hidden = true;
+  $("next").hidden = false;
+  $("next").focus();
+}
+
+function answer(value, button) {
+  const q = questions[index];
+  if (value === q.price) return correct(`せいかい！ ${q.price}えん`);
+  missed = true;
+  button.disabled = true;
+  $("message").textContent = coinHint(q.coins);
+}
+
+function pay() {
+  const { price } = questions[index], paid = sum(tray);
+  if (paid === price) {
+    drawTray(true);
+    return correct(`${price}えん ぴったり！ おかいあげ ありがとう`);
+  }
+  missed = true;
+  $("message").textContent = `いま ${paid}えん だよ。\n` +
+    (paid < price ? `あと ${price - paid}えん たりないよ` : `${paid - price}えん おおいよ`);
+}
+
+function drawWallet() {
+  $("wallet").innerHTML = "";
+  for (const k of kinds(level)) {
+    $("wallet").append(coin(k, () => {
+      if (tray.length >= MAX_TRAY) {
+        $("message").textContent = "おかねが いっぱいだよ。おおきい おかねも つかってみよう";
+        return;
+      }
+      tray.push(k);
+      tray.sort((a, b) => b - a);
+      $("message").textContent = "";
+      drawTray();
+    }));
+  }
+}
+
+function startGame(m, lv) {
+  mode = m;
+  level = lv;
+  questions = makeQuestions(m, lv);
+  index = 0;
+  firstTry = 0;
+  drawWallet();
+  show("play");
+  ask();
+}
+
+// 記録はこのブラウザの中だけに保存する（使えない設定でも遊べる）
+const bestKey = (m, lv) => `money-best-${m}-${lv}`;
+function loadBest(m, lv) { try { return Number(localStorage.getItem(bestKey(m, lv))) || 0; } catch { return 0; } }
+function saveBest(m, lv, n) { try { localStorage.setItem(bestKey(m, lv), n); } catch {} }
+
+function toStart() {
+  for (const m of ["count", "shop"]) {
+    $(m + "Levels").innerHTML = "";
+    LEVELS.forEach((lv, i) => {
+      const b = document.createElement("button");
+      const best = loadBest(m, i);
+      b.className = "big";
+      b.innerHTML = lv.name + (best ? `<small>いちばん よかったのは ${best}もん</small>` : "");
+      b.onclick = () => startGame(m, i);
+      $(m + "Levels").append(b);
+    });
+  }
+  show("start");
+}
+
+$("pay").onclick = pay;
+$("quit").onclick = toStart;
+$("again").onclick = toStart;
+$("next").onclick = () => {
+  index++;
+  if (index < TOTALS[mode]) return ask();
+  const best = Math.max(loadBest(mode, level), firstTry);
+  saveBest(mode, level, best);
+  $("resultTitle").textContent = `${TOTALS[mode]}もん できたね！`;
+  $("score").textContent = `1かいで できたのは ${firstTry}もん（いちばん よかったのは ${best}もん）`;
+  show("result");
+};
+toStart();
+</script>
+</body>
+</html>
