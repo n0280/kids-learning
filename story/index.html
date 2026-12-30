@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ぶんしょうもんだい</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  .big { margin: 12px 0; }
+  .big small { display: block; font-size: 16px; font-weight: normal; margin-top: 4px; }
+  #count { font-size: 18px; }
+  #story { background: #fff; border: 3px solid #a9cdf0; border-radius: 16px; padding: 10px 16px; margin: 8px 0; text-align: left; }
+  #story p { font-size: 23px; line-height: 1.6; margin: 4px 0; padding: 0 6px; border-radius: 8px; }
+  #story p.look { background: #ffe58a; }
+  #step { font-size: 22px; font-weight: bold; margin: 12px 0 6px; }
+  #message { min-height: 32px; margin: 6px 0; font-size: 19px; font-weight: bold; line-height: 1.4; }
+  #picture div { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin: 6px 0; }
+  #picture i { width: 25px; height: 25px; border-radius: 50%; background: #2f80d0; }
+  #picture i.b { background: #ff9838; }
+  #picture i.x { background: #fff; border: 3px dashed #6b8fb5; }
+  #choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  #choices.wide { grid-template-columns: 1fr; }
+  #choices button { min-height: 60px; padding: 8px; font-size: 26px; background: #fff; border: 3px solid #a9cdf0; border-radius: 16px; }
+  #choices.wide button { font-size: 20px; }
+  #choices button:disabled { opacity: .35; cursor: default; }
+</style>
+</head>
+<body>
+<main>
+  <section id="start">
+    <a class="back" href="../">← もどる</a>
+    <h1>ぶんしょうもんだい</h1>
+    <p>ぶんを よんで、なにを きかれているか かんがえよう</p>
+    <div id="levels"></div>
+  </section>
+
+  <section id="play" hidden>
+    <button class="back" id="quit" style="background:none;border:0">← えらびなおす</button>
+    <div id="count"></div>
+    <div id="story"></div>
+    <div id="step"></div>
+    <div id="message" role="status"></div>
+    <div id="picture" aria-hidden="true"></div>
+    <div id="choices"></div>
+    <button class="big" id="next" hidden>つぎへ</button>
+  </section>
+
+  <section id="result" hidden>
+    <h1>5もん できたね！</h1>
+    <p id="score" style="font-size:24px"></p>
+    <button class="big" id="again">もういちど</button>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const TOTAL = 5;
+function rand(n) { return Math.floor(Math.random() * n); }
+function between(a, b) { return a + rand(b - a + 1); }
+function shuffle(list) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = rand(i + 1);
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+const PEOPLE = ["くまさん", "うさぎさん", "ねこさん", "いぬさん", "ぱんださん"];
+const FOODS = ["りんご", "みかん", "あめ", "クッキー", "いちご"];
+const PAPERS = ["おりがみ", "シール", "カード"];
+
+// 1つの もんだいの かたち。x は いつも y より おおきい。z は つかわない かず
+//   op   … しき（x＋y か x−y）      text … ぶん（さいごの ぶんが しつもん）
+//   goal … きかれていること（1つめが 正解）  look … しきの ヒントで 色を つける ぶん
+//   pic  … こたえの ヒントの え（add / take / compare）
+const LEVELS = [
+  { name: "はじめての もんだい", note: "10までの かず", big: false, forms: [
+    { op: "+", unit: "こ", pic: "add", look: [0, 1], hint: "「あわせて」は ふたつを いっしょに すること",
+      text: v => [`${v.p}は ${v.f}を ${v.x}こ もっています。`, `${v.q}は ${v.f}を ${v.y}こ もっています。`, `${v.f}は あわせて なんこ ありますか。`],
+      goal: v => [`ふたりの ${v.f}を あわせた かず`, `${v.p}の ${v.f}の かず`, `どちらが どれだけ おおいか`] },
+    { op: "+", unit: "まい", pic: "add", look: [1], hint: "もらうと、かずは ふえるかな？ へるかな？",
+      text: v => [`${v.p}は ${v.s}を ${v.x}まい もっています。`, `${v.q}から ${v.y}まい もらいました。`, `${v.s}は なんまいに なりましたか。`],
+      goal: v => [`もらった あとの ${v.s}の かず`, `${v.q}から もらった かず`, `はじめに もっていた かず`] },
+    { op: "-", unit: "こ", pic: "take", look: [1], hint: "たべると、かずは ふえるかな？ へるかな？",
+      text: v => [`${v.f}が ${v.x}こ ありました。`, `${v.p}が ${v.y}こ たべました。`, `${v.f}は なんこ のこっていますか。`],
+      goal: v => [`たべた あとに のこった かず`, `${v.p}が たべた かず`, `はじめに あった かず`] },
+    { op: "-", unit: "まい", pic: "take", look: [1], hint: "あげると、かずは ふえるかな？ へるかな？",
+      text: v => [`${v.p}は ${v.s}を ${v.x}まい もっています。`, `${v.q}に ${v.y}まい あげました。`, `${v.p}の ${v.s}は なんまいに なりましたか。`],
+      goal: v => [`あげた あとの ${v.p}の ${v.s}の かず`, `${v.q}に あげた かず`, `はじめに もっていた かず`] },
+    { op: "+", unit: "だい", pic: "add", look: [1], hint: "あとから くると、かずは ふえるかな？ へるかな？",
+      text: v => [`くるまが ${v.x}だい とまっています。`, `あとから ${v.y}だい きました。`, `くるまは なんだいに なりましたか。`],
+      goal: v => [`あとから きた あとの ぜんぶの かず`, `あとから きた くるまの かず`, `はじめに とまっていた かず`] },
+    { op: "-", unit: "にん", pic: "take", look: [1], hint: "かえると、かずは ふえるかな？ へるかな？",
+      text: v => [`こうえんに こどもが ${v.x}にん います。`, `${v.y}にん かえりました。`, `こうえんに いる こどもは なんにんに なりましたか。`],
+      goal: v => [`いま こうえんに いる こどもの かず`, `かえった こどもの かず`, `はじめに いた こどもの かず`] },
+  ] },
+  { name: "くらべる もんだい", note: "18までの かず", big: true, forms: [
+    { op: "-", unit: "こ", pic: "compare", look: [0, 1], hint: "「なんこ おおい」は、ふたつの ちがいの こと",
+      text: v => [`${v.f}が ${v.x}こ あります。`, `${v.g}が ${v.y}こ あります。`, `${v.f}は ${v.g}より なんこ おおいですか。`],
+      goal: v => [`${v.f}と ${v.g}の かずの ちがい`, `${v.f}と ${v.g}を あわせた かず`, `${v.f}の かず`] },
+    { op: "-", unit: "まい", pic: "compare", look: [0, 1], hint: "「なんまい すくない」は、ふたつの ちがいの こと",
+      text: v => [`${v.p}は ${v.s}を ${v.x}まい もっています。`, `${v.q}は ${v.s}を ${v.y}まい もっています。`, `${v.q}は ${v.p}より なんまい すくないですか。`],
+      goal: v => [`ふたりの ${v.s}の かずの ちがい`, `ふたりの ${v.s}を あわせた かず`, `${v.q}の ${v.s}の かず`] },
+    { op: "-", unit: "にん", pic: "compare", look: [0, 1], hint: "いすの かずの ぶんだけ すわれるよ",
+      text: v => [`こどもが ${v.x}にん います。`, `いすが ${v.y}こ あって、ひとりずつ すわります。`, `すわれない こどもは なんにん ですか。`],
+      goal: v => [`いすが たりなくて すわれない こどもの かず`, `いすに すわれる こどもの かず`, `こどもと いすを あわせた かず`] },
+    { op: "+", unit: "こ", pic: "add", look: [1], hint: "どちらが おおく もっているかな？",
+      text: v => [`${v.p}は ${v.f}を ${v.x}こ もっています。`, `${v.q}は ${v.p}より ${v.y}こ おおく もっています。`, `${v.q}は ${v.f}を なんこ もっていますか。`],
+      goal: v => [`${v.q}の ${v.f}の かず`, `${v.p}の ${v.f}の かず`, `ふたりの ${v.f}を あわせた かず`] },
+    { op: "-", unit: "こ", pic: "take", look: [1], hint: "どちらが すくないかな？",
+      text: v => [`${v.p}は ${v.f}を ${v.x}こ もっています。`, `${v.q}は ${v.p}より ${v.y}こ すくなく もっています。`, `${v.q}は ${v.f}を なんこ もっていますか。`],
+      goal: v => [`${v.q}の ${v.f}の かず`, `${v.p}の ${v.f}の かず`, `ふたりの ${v.f}を あわせた かず`] },
+  ] },
+  { name: "よく よんで！", note: "ひっかけも あるよ", big: true, forms: [
+    { op: "-", unit: "にん", pic: "take", look: [0, 1], hint: "ぜんぶの なかに、おとこのこも おんなのこも いるよ",
+      text: v => [`こどもが ぜんぶで ${v.x}にん います。`, `そのうち おとこのこは ${v.y}にん です。`, `おんなのこは なんにん いますか。`],
+      goal: v => [`おんなのこの かず`, `おとこのこの かず`, `こども ぜんぶの かず`] },
+    { op: "-", unit: "こ", pic: "take", look: [0, 1], hint: "もらう まえは、いまより おおい？ すくない？",
+      text: v => [`${v.p}は ${v.q}から ${v.f}を ${v.y}こ もらいました。`, `すると、ぜんぶで ${v.x}こに なりました。`, `はじめに ${v.f}を なんこ もっていましたか。`],
+      goal: v => [`もらう まえの ${v.f}の かず`, `もらった あとの ${v.f}の かず`, `${v.q}から もらった かず`] },
+    { op: "+", unit: "こ", pic: "add", look: [0, 1], hint: "たべる まえは、いまより おおい？ すくない？",
+      text: v => [`${v.p}は ${v.f}を ${v.y}こ たべました。`, `${v.f}は ${v.x}こ のこっています。`, `はじめに ${v.f}は なんこ ありましたか。`],
+      goal: v => [`たべる まえの ${v.f}の かず`, `いま のこっている かず`, `${v.p}が たべた かず`] },
+    { op: "-", unit: "こ", pic: "take", look: [0, 2], extra: true, hint: v => `きかれているのは ${v.f}だけ。${v.g}の かずは つかうかな？`,
+      text: v => [`${v.p}は ${v.f}を ${v.x}こ もっています。`, `${v.g}も ${v.z}こ もっています。`, `${v.f}を ${v.y}こ たべました。`, `${v.f}は なんこ のこっていますか。`],
+      goal: v => [`のこった ${v.f}の かず`, `のこった ${v.g}の かず`, `${v.f}と ${v.g}を あわせた かず`] },
+    { op: "+", unit: "こ", pic: "add", look: [0, 2], extra: true, hint: v => `きかれているのは ${v.f}だけ。${v.g}の かずは つかうかな？`,
+      text: v => [`かごに ${v.f}が ${v.x}こ あります。`, `${v.g}が ${v.z}こ あります。`, `${v.p}が ${v.f}を ${v.y}こ いれました。`, `かごの ${v.f}は なんこに なりましたか。`],
+      goal: v => [`いれた あとの ${v.f}の かず`, `${v.p}が いれた ${v.f}の かず`, `${v.f}と ${v.g}を あわせた かず`] },
+    { op: "-", unit: "まい", pic: "take", look: [1], hint: v => `おおく もっているのは ${v.p}だよ。${v.q}は？`,
+      text: v => [`${v.p}は ${v.s}を ${v.x}まい もっています。`, `${v.p}は ${v.q}より ${v.y}まい おおく もっています。`, `${v.q}は ${v.s}を なんまい もっていますか。`],
+      goal: v => [`${v.q}の ${v.s}の かず`, `${v.p}の ${v.s}の かず`, `ふたりの ${v.s}を あわせた かず`] },
+  ] },
+];
+
+let level = 0, questions = [], index = 0, step = 0, firstTry = 0, missed = false;
+
+function makeQuestion(form, big) {
+  const plus = form.op === "+";
+  let x, y;
+  if (plus) {
+    x = big ? between(5, 9) : between(2, 9);
+    y = big ? between(2, x - 1) : between(1, Math.min(x - 1, 10 - x));
+  } else {
+    x = big ? between(8, 15) : between(3, 10);
+    y = big ? between(Math.max(2, x - 9), Math.min(9, x - 1)) : between(1, x - 1);
+  }
+  let z; // つかわない かずが ある もんだいだけで きめる（ちいさい かずだと えらべないため）
+  if (form.extra) do z = between(2, x - 1); while (z === y);
+  const [p, q] = shuffle([...PEOPLE]), [f, g] = shuffle([...FOODS]), [s] = shuffle([...PAPERS]);
+  const v = { x, y, z, p, q, f, g, s };
+  const answer = plus ? x + y : x - y;
+  const goals = form.goal(v);
+  const formula = (o, n) => `${x}${o === "+" ? "＋" : "－"}${n}`;
+  const formulas = [formula(form.op, y), formula(plus ? "-" : "+", y)];
+  if (form.extra) formulas.push(formula("+", z), formula("-", z));
+  const other = plus ? x - y : x + y; // たしざんと ひきざんを まちがえた 答え
+  const wrong = new Set([other, ...shuffle([answer + 1, answer - 1, answer + 2, x])].filter(n => n > 0 && n !== answer));
+  return {
+    form, x, y, answer, lines: form.text(v),
+    hint: typeof form.hint === "function" ? form.hint(v) : form.hint,
+    steps: [
+      { title: "① きかれている ことは どれ？", right: goals[0], choices: shuffle([...goals]), wide: true },
+      { title: "② しきは どれ？", right: formulas[0], choices: shuffle([...formulas]) },
+      { title: `③ こたえは？　${formulas[0]}＝`, right: answer + form.unit, choices: shuffle([answer, ...[...wrong].slice(0, 3)]).map(n => n + form.unit) },
+    ],
+  };
+}
+function makeQuestions(lv) {
+  const { forms, big } = LEVELS[lv];
+  return shuffle([...forms]).slice(0, TOTAL).map(f => makeQuestion(f, big));
+}
+
+function show(id) {
+  for (const s of ["start", "play", "result"]) $(s).hidden = s !== id;
+}
+function look(lines) {
+  [...$("story").children].forEach((p, i) => p.classList.toggle("look", lines.includes(i)));
+}
+
+function drawPicture({ x, y, form }) {
+  const dots = (n, cls) => `<i class="${cls}"></i>`.repeat(n);
+  $("picture").innerHTML =
+    form.pic === "add" ? `<div>${dots(x, "")}</div><div>${dots(y, "b")}</div>`
+    : form.pic === "take" ? `<div>${dots(x - y, "")}${dots(y, "x")}</div>`
+    : `<div style="justify-content:flex-start">${dots(x, "")}</div><div style="justify-content:flex-start">${dots(y, "b")}</div>`;
+}
+
+function askStep() {
+  const s = questions[index].steps[step];
+  $("step").textContent = s.title;
+  $("picture").innerHTML = "";
+  look([]);
+  $("choices").className = s.wide ? "wide" : "";
+  $("choices").innerHTML = "";
+  for (const c of s.choices) {
+    const b = document.createElement("button");
+    b.textContent = c;
+    b.onclick = () => answer(c, b);
+    $("choices").append(b);
+  }
+}
+
+function ask() {
+  const q = questions[index];
+  step = 0;
+  missed = false;
+  $("count").textContent = `${index + 1}もんめ ／ ${TOTAL}もん`;
+  $("story").innerHTML = "";
+  for (const line of q.lines) {
+    const p = document.createElement("p");
+    p.textContent = line;
+    $("story").append(p);
+  }
+  $("message").textContent = "";
+  $("choices").hidden = $("step").hidden = false;
+  $("next").hidden = true;
+  askStep();
+}
+
+function answer(choice, button) {
+  const q = questions[index];
+  if (choice === q.steps[step].right) {
+    if (step < 2) {
+      step++;
+      $("message").textContent = "そのとおり！";
+      return askStep();
+    }
+    if (!missed) firstTry++;
+    look([]);
+    $("message").textContent = `せいかい！ ${q.steps[1].right}＝${q.answer}　こたえは ${q.answer}${q.form.unit}`;
+    drawPicture(q);
+    $("choices").hidden = $("step").hidden = true;
+    $("next").hidden = false;
+    $("next").focus();
+    return;
+  }
+  missed = true;
+  button.disabled = true;
+  if (step === 0) {
+    look([q.lines.length - 1]);
+    $("message").textContent = "きいろの ぶんを、もういちど よんでみよう";
+  } else if (step === 1) {
+    look(q.form.look);
+    $("message").textContent = q.hint;
+  } else {
+    drawPicture(q);
+    $("message").textContent = {
+      add: "あおと オレンジを ぜんぶ かぞえてみよう",
+      take: "あおい まるだけ かぞえてみよう",
+      compare: "あおは オレンジより いくつ おおいかな？",
+    }[q.form.pic];
+  }
+}
+
+// 記録はこのブラウザの中だけに保存する（使えない設定でも遊べる）
+function loadBest(lv) { try { return Number(localStorage.getItem("story-best-" + lv)) || 0; } catch { return 0; } }
+function saveBest(lv, n) { try { localStorage.setItem("story-best-" + lv, n); } catch {} }
+
+function startGame(lv) {
+  level = lv;
+  questions = makeQuestions(lv);
+  index = 0;
+  firstTry = 0;
+  show("play");
+  ask();
+}
+function toStart() {
+  $("levels").innerHTML = "";
+  LEVELS.forEach((lv, i) => {
+    const b = document.createElement("button");
+    const best = loadBest(i);
+    b.className = "big";
+    b.innerHTML = `${lv.name}<small>${lv.note}${best ? `　いちばん よかったのは ${best}もん` : ""}</small>`;
+    b.onclick = () => startGame(i);
+    $("levels").append(b);
+  });
+  show("start");
+}
+$("quit").onclick = toStart;
+$("again").onclick = toStart;
+$("next").onclick = () => {
+  index++;
+  if (index < TOTAL) return ask();
+  const best = Math.max(loadBest(level), firstTry);
+  saveBest(level, best);
+  $("score").textContent = `まちがえずに できたのは ${firstTry}もん（いちばん よかったのは ${best}もん）`;
+  show("result");
+};
+toStart();
+</script>
+</body>
+</html>
