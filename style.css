@@ -20,3 +20,12 @@ button:focus-visible, a:focus-visible { outline: 4px solid #22324a; outline-offs
   border: 3px solid #a9cdf0; text-decoration: none; font-size: 26px;
 }
 .card small { display: block; margin-top: 8px; font-size: 18px; font-weight: normal; }
+.big small { display: block; min-height: 0; margin-top: 4px; font-size: 16px; font-weight: normal; }
+.big.plain { background: #fff; border: 3px solid #a9cdf0; }
+.who {
+  position: absolute; top: 14px; right: 16px; min-width: 44px; padding: 8px 14px; border-radius: 22px;
+  background: #2f80d0; color: #fff; font-size: 18px; font-weight: bold; text-decoration: none;
+}
+.people { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 12px 0; }
+.people button { min-height: 56px; padding: 8px 20px; font-size: 22px; background: #fff; border: 3px solid #a9cdf0; border-radius: 28px; }
+.people button[aria-pressed="true"] { background: #2f80d0; border-color: #2f80d0; color: #fff; }

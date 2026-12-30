@@ -48,21 +48,18 @@
     </div>
   </section>
 
-  <section id="result" hidden>
-    <h1>10もん できたね！</h1>
-    <p id="score" style="font-size:24px"></p>
-    <button class="big" id="again">もういちど</button>
-  </section>
+  <section id="result" hidden></section>
 </main>
+<script src="../profile.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const TOTAL = 10;
 // step=ながい はりの きざみ。half は「はん」と よむ レベル
 const LEVELS = [
-  { name: "なんじ", sample: "3じ", minutes: () => 0 },
-  { name: "なんじ はん", sample: "3じ・3じはん", half: true, minutes: () => pick([0, 30, 30]) },
-  { name: "5ふんずつ", sample: "3じ25ふん", step: 5, minutes: () => 5 * (1 + rand(11)) },
-  { name: "1ぷんずつ", sample: "3じ27ふん", step: 1, minutes: () => 1 + rand(59) },
+  { name: "なんじ", note: "3じ", minutes: () => 0 },
+  { name: "なんじ はん", note: "3じ・3じはん", half: true, minutes: () => pick([0, 30, 30]) },
+  { name: "5ふんずつ", note: "3じ25ふん", step: 5, minutes: () => 5 * (1 + rand(11)) },
+  { name: "1ぷんずつ", note: "3じ27ふん", step: 1, minutes: () => 1 + rand(59) },
 ];
 let level = 0, questions = [], index = 0, firstTry = 0, missed = false;
 let freeTime = 3 * 60; // 0〜719（12じかんを ふんで あらわす）
@@ -205,20 +202,8 @@ function startFree() {
   drawFree();
 }
 
-// 記録はこのブラウザの中だけに保存する（使えない設定でも遊べる）
-function loadBest(lv) { try { return Number(localStorage.getItem("clock-best-" + lv)) || 0; } catch { return 0; } }
-function saveBest(lv, n) { try { localStorage.setItem("clock-best-" + lv, n); } catch {} }
-
 function toStart() {
-  $("levels").innerHTML = "";
-  LEVELS.forEach((lv, i) => {
-    const b = document.createElement("button");
-    const best = loadBest(i);
-    b.className = "big";
-    b.innerHTML = `${lv.name}<small>${lv.sample}${best ? `　いちばん よかったのは ${best}もん` : ""}</small>`;
-    b.onclick = () => startQuiz(i);
-    $("levels").append(b);
-  });
+  Kids.drawLevels($("levels"), "clock", LEVELS, n => `さいこう ${n}もん`, startQuiz);
   show("start");
 }
 
@@ -231,13 +216,14 @@ for (const [text, d] of [["1じかん もどす", -60], ["1じかん すすめ�
 }
 $("free").onclick = startFree;
 $("quit").onclick = toStart;
-$("again").onclick = toStart;
 $("next").onclick = () => {
   index++;
   if (index < TOTAL) return ask();
-  const best = Math.max(loadBest(level), firstTry);
-  saveBest(level, best);
-  $("score").textContent = `1かいで できたのは ${firstTry}もん（いちばん よかったのは ${best}もん）`;
+  Kids.finish($("result"), {
+    game: "clock", lv: level, levels: LEVELS, score: firstTry, log: `${firstTry}/${TOTAL}もん`,
+    up: firstTry >= TOTAL * 0.8, down: firstTry <= TOTAL * 0.3, title: `${TOTAL}もん できたね！`,
+    text: best => `1かいで できたのは ${firstTry}もん（さいこう ${best}もん）`, start: startQuiz, back: toStart,
+  });
   show("result");
 };
 toStart();

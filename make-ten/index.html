@@ -6,14 +6,17 @@
 <title>10を つくろう</title>
 <link rel="stylesheet" href="../style.css">
 <style>
+  .big { margin: 10px 0; padding: 14px; }
   #count { font-size: 18px; }
   #question { font-size: 38px; font-weight: bold; margin: 12px 0; }
   #blank { display: inline-block; min-width: 1.6em; background: #fff; border: 3px dashed #6b8fb5; border-radius: 12px; }
-  #frame { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; max-width: 340px; margin: 0 auto; }
-  #frame i { aspect-ratio: 1; background: #fff; border: 3px solid #a9cdf0; border-radius: 12px; }
-  #frame i.a { background: #2f80d0; border-color: #2f80d0; }
-  #frame i.b { background: #ff9838; border-color: #ff9838; }
-  #message { min-height: 60px; margin: 12px 0; font-size: 22px; font-weight: bold; }
+  .frame { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; width: 100%; max-width: 300px; margin: 0 auto 10px; }
+  #frames { display: flex; gap: 16px; justify-content: center; }
+  .frame i { aspect-ratio: 1; background: #fff; border: 3px solid #a9cdf0; border-radius: 10px; }
+  .frame i.a { background: #2f80d0; border-color: #2f80d0; }
+  .frame i.b { background: #ff9838; border-color: #ff9838; }
+  .frame i.x { border: 3px dashed #6b8fb5; background: #dfe7ef; }
+  #message { min-height: 60px; margin: 12px 0; font-size: 21px; font-weight: bold; line-height: 1.4; white-space: pre-line; }
   #keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
   #keys button { min-height: 64px; font-size: 30px; background: #fff; border: 3px solid #a9cdf0; border-radius: 16px; }
   #keys button:disabled { opacity: .35; cursor: default; }
@@ -21,128 +24,179 @@
 </head>
 <body>
 <main>
-  <a class="back" href="../">← もどる</a>
-
   <section id="start">
+    <a class="back" href="../">← もどる</a>
     <h1>10を つくろう</h1>
-    <button class="big" data-hint="1">ますを みながら やる</button>
-    <button class="big" data-hint="0">かずだけで やる</button>
-    <p id="best"></p>
+    <div id="levels"></div>
   </section>
 
   <section id="game" hidden>
+    <button class="back" id="quit" style="background:none;border:0">← えらびなおす</button>
     <div id="count"></div>
-    <div id="question"><span id="num"></span> と <span id="blank">？</span> で 10</div>
-    <div id="frame" aria-hidden="true"></div>
+    <div id="question"><span id="before"></span> <span id="blank">？</span> <span id="after"></span></div>
+    <div id="frames" aria-hidden="true"></div>
     <div id="message" role="status"></div>
     <div id="keys"></div>
     <button class="big" id="next" hidden>つぎへ</button>
   </section>
 
-  <section id="result" hidden>
-    <h1>10もん できたね！</h1>
-    <p id="score" style="font-size:24px"></p>
-    <button class="big" id="again">もういちど</button>
-  </section>
+  <section id="result" hidden></section>
 </main>
+<script src="../profile.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const TOTAL = 10;
-let hint = true, questions = [], index = 0, firstTry = 0, missed = false;
-
+function between(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
 function shuffle(list) {
   for (let i = list.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = between(0, i);
     [list[i], list[j]] = [list[j], list[i]];
   }
   return list;
 }
 
-// 1〜9を1回ずつ出し、最後の1問は直前と違う数にする
-function makeQuestions() {
-  const list = shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9]);
-  list.push(list[Math.floor(Math.random() * 8)]);
+// もんだい：before ？ after ＝ しき / answer ＝ こたえ / cells ＝ ますの いろわけ / size ＝ ますの かず
+function fill(to) {
+  const n = between(1, to - 1);
+  return { before: `${n} と`, after: `で ${to}`, answer: to - n, size: to, cells: ["a", n, "b", to - n], ask: n,
+    hint: v => `${n} と ${v} だと ${n + v}。しろい ますを かぞえてみよう` };
+}
+function fromTen() {
+  const n = between(1, 9);
+  return { before: `10 － ${n} ＝`, answer: 10 - n, size: 10, cells: ["a", 10 - n, "x", n],
+    hint: () => `10から ${n} とると？ あおい ますを かぞえてみよう` };
+}
+function carry() {
+  const a = between(3, 9), b = between(11 - a, 9), need = 10 - a;
+  return { before: `${a} ＋ ${b} ＝`, answer: a + b, size: 20, cells: ["a", a, "b", b],
+    hint: () => `${a}は あと ${need}で 10。\n${b}を ${need}と ${b - need}に わけると、10と いくつ？` };
+}
+function borrow() {
+  const a = between(11, 17), ones = a - 10, b = between(ones + 1, 9);
+  return { before: `${a} － ${b} ＝`, answer: a - b, size: 20, cells: ["a", a - b, "x", b],
+    hint: () => `${a}は 10と ${ones}。\n10から ${b}を とって ${10 - b}。${10 - b}と ${ones}で？` };
+}
+function twoDigits() {
+  const tens = between(2, 9) * 10, ones = between(1, 8), plus = Math.random() < 0.5;
+  const b = plus ? between(1, 9 - ones) : between(1, ones), a = tens + ones;
+  return { before: `${a} ${plus ? "＋" : "－"} ${b} ＝`, answer: plus ? a + b : a - b,
+    hint: () => `10の くらいの ${tens}は そのまま。\n${ones} ${plus ? "＋" : "－"} ${b} だけ けいさんしてみよう` };
+}
+const LEVELS = [
+  { name: "5を つくる", make: () => fill(5), see: true, keys: 4 },
+  { name: "10を つくる", note: "ますを みながら", make: () => fill(10), see: true, keys: 9 },
+  { name: "10を つくる", note: "かずだけで", make: () => fill(10), keys: 9 },
+  { name: "10から ひく", note: "10－3", make: fromTen, keys: 9 },
+  { name: "たしざん", note: "8＋5（くりあがり）", make: carry },
+  { name: "ひきざん", note: "13－8（くりさがり）", make: borrow },
+  { name: "たしざんと ひきざん", note: "まぜて でるよ", make: () => (Math.random() < 0.5 ? carry : borrow)() },
+  { name: "おおきい かず", note: "34＋5", make: twoDigits },
+];
+let level = 0, questions = [], index = 0, firstTry = 0, missed = false;
+
+// おなじ もんだいは なるべく 出さない。かずが すくない レベルでも つづけては 出さない
+function makeQuestions(lv) {
+  const list = [], used = new Set();
+  let tries = 0;
+  while (list.length < TOTAL) {
+    const q = LEVELS[lv].make();
+    if (q.before === list.at(-1)?.before) continue;
+    if (used.has(q.before) && tries++ < 200) continue;
+    used.add(q.before);
+    list.push(q);
+  }
   return list;
+}
+function makeKeys(q, lv) {
+  const { keys } = LEVELS[lv];
+  if (keys) return Array.from({ length: keys }, (_, i) => i + 1);
+  const near = shuffle([1, -1, 2, -2, 10, -10].map(d => q.answer + d).filter(n => n > 0)).slice(0, 5);
+  return [q.answer, ...near].sort((a, b) => a - b);
 }
 
 function show(id) {
   for (const s of ["start", "game", "result"]) $(s).hidden = s !== id;
 }
-
-// 記録はこのブラウザの中だけに保存する（使えない設定でも遊べる）
-function bestKey() { return "make-ten-best-" + (hint ? "hint" : "number"); }
-function loadBest() { try { return Number(localStorage.getItem(bestKey())) || 0; } catch { return 0; } }
-function saveBest(n) { try { localStorage.setItem(bestKey(), n); } catch {} }
-
-function drawFrame(filled, added) {
-  $("frame").innerHTML = "";
-  for (let i = 0; i < 10; i++) {
-    const cell = document.createElement("i");
-    if (i < filled) cell.className = "a";
-    else if (i < filled + added) cell.className = "b";
-    $("frame").append(cell);
+// solved=false の「つくる」もんだいでは、こたえの ぶんは しろい ままにする
+function drawFrames(q, solved) {
+  $("frames").innerHTML = "";
+  if (!q.size) return;
+  const [c1, n1, c2, n2] = q.cells;
+  for (let f = 0; f < q.size; f += 10) {
+    const box = document.createElement("div");
+    box.className = "frame";
+    for (let i = f; i < Math.min(f + 10, q.size); i++) {
+      const cell = document.createElement("i");
+      if (i < n1) cell.className = c1;
+      else if (i < n1 + n2 && (solved || !q.ask)) cell.className = c2;
+      box.append(cell);
+    }
+    $("frames").append(box);
   }
 }
 
 function ask() {
-  const n = questions[index];
+  const q = questions[index];
   missed = false;
   $("count").textContent = `${index + 1}もんめ ／ ${TOTAL}もん`;
-  $("num").textContent = n;
+  $("before").textContent = q.before;
+  $("after").textContent = q.after ?? "";
   $("blank").textContent = "？";
   $("message").textContent = "";
-  $("frame").hidden = !hint;
-  drawFrame(n, 0);
+  $("frames").innerHTML = "";
+  if (LEVELS[level].see) drawFrames(q, false);
   $("next").hidden = true;
   $("keys").hidden = false;
-  for (const b of $("keys").children) b.disabled = false;
-}
-
-function answer(value, button) {
-  const n = questions[index];
-  if (n + value === 10) {
-    if (!missed) firstTry++;
-    $("blank").textContent = value;
-    $("frame").hidden = false;
-    drawFrame(n, value);
-    $("message").textContent = `せいかい！ ${n} と ${value} で 10`;
-    $("keys").hidden = true;
-    $("next").hidden = false;
-    $("next").focus();
-  } else {
-    missed = true;
-    button.disabled = true;
-    $("frame").hidden = false; // まちがえたら、ますを見せて数えられるようにする
-    $("message").textContent = `${n} と ${value} だと ${n + value}。しろい ますを かぞえてみよう`;
+  $("keys").innerHTML = "";
+  for (const v of makeKeys(q, level)) {
+    const b = document.createElement("button");
+    b.textContent = v;
+    b.onclick = () => answer(v, b);
+    $("keys").append(b);
   }
 }
 
-function start() {
-  questions = makeQuestions();
-  index = 0;
-  firstTry = 0;
+function answer(value, button) {
+  const q = questions[index];
+  if (value !== q.answer) {
+    missed = true;
+    button.disabled = true;
+    drawFrames(q, false); // まちがえたら、ますを 見せて かぞえられるようにする
+    $("message").textContent = q.hint(value);
+    return;
+  }
+  if (!missed) firstTry++;
+  $("blank").textContent = value;
+  drawFrames(q, true);
+  $("message").textContent = "せいかい！";
+  $("keys").hidden = true;
+  $("next").hidden = false;
+  $("next").focus();
+}
+
+function startGame(lv) {
+  level = lv;
+  questions = makeQuestions(lv);
+  index = firstTry = 0;
   show("game");
   ask();
 }
-
-for (let v = 1; v <= 9; v++) {
-  const b = document.createElement("button");
-  b.textContent = v;
-  b.onclick = () => answer(v, b);
-  $("keys").append(b);
+function toStart() {
+  Kids.drawLevels($("levels"), "make-ten", LEVELS, n => `さいこう ${n}もん`, startGame);
+  show("start");
 }
-for (const b of document.querySelectorAll("[data-hint]")) {
-  b.onclick = () => { hint = b.dataset.hint === "1"; start(); };
-}
+$("quit").onclick = toStart;
 $("next").onclick = () => {
   index++;
   if (index < TOTAL) return ask();
-  const best = Math.max(loadBest(), firstTry);
-  saveBest(best);
-  $("score").textContent = `1かいで できたのは ${firstTry}もん（いちばん よかったのは ${best}もん）`;
+  Kids.finish($("result"), {
+    game: "make-ten", lv: level, levels: LEVELS, score: firstTry, log: `${firstTry}/${TOTAL}もん`,
+    up: firstTry >= 8, down: firstTry <= 3, title: `${TOTAL}もん できたね！`,
+    text: best => `1かいで できたのは ${firstTry}もん（さいこう ${best}もん）`, start: startGame, back: toStart,
+  });
   show("result");
 };
-$("again").onclick = () => show("start");
+toStart();
 </script>
 </body>
 </html>

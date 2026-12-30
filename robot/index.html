@@ -8,6 +8,7 @@
 <style>
   #stages { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
   #stages button, #arrows button { min-height: 64px; font-size: 28px; background: #fff; border: 3px solid #a9cdf0; border-radius: 16px; }
+  #stages button.now { border: 5px solid #ff9838; }
   #stages button.done { background: #ffe9a0; border-color: #e0b020; }
   #stages small { display: block; min-height: 20px; font-size: 14px; }
   #title { font-size: 24px; margin: 4px 0 10px; }
@@ -21,6 +22,9 @@
   #program button.empty { background: transparent; border: 3px dashed #6b8fb5; }
   #program button.now { border-color: #ff9838; background: #ffd84d; color: #22324a; }
   #program button.bad { border-color: #c62828; background: #ffd9d9; color: #22324a; }
+  #times { display: flex; justify-content: center; align-items: center; gap: 14px; margin: 12px 0 0; font-size: 22px; font-weight: bold; }
+  #times button { width: 56px; height: 52px; font-size: 28px; background: #fff; border: 3px solid #a9cdf0; border-radius: 14px; }
+  #times button:disabled { opacity: .4; }
   #arrows { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
   #tools { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
   #clear { background: #fff; border: 3px solid #a9cdf0; }
@@ -43,6 +47,7 @@
     <div id="board" role="img"></div>
     <div id="message" role="status"></div>
     <div id="program"></div>
+    <div id="times"><button id="less" aria-label="へらす">－</button><span id="timesText"></span><button id="more" aria-label="ふやす">＋</button></div>
     <div id="arrows"></div>
     <div id="tools">
       <button class="big" id="clear">ぜんぶ けす</button>
@@ -51,6 +56,7 @@
     <button class="big" id="next" hidden></button>
   </section>
 </main>
+<script src="../profile.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const DIRS = {
@@ -60,8 +66,8 @@ const DIRS = {
   R: { mark: "→", name: "みぎ", dr: 0, dc: 1 },
 };
 
-// S=スタート G=ゴール #=かべ .=ゆか
-// slots=ならべられる数  repeat=ならべた れつを くりかえす回数
+// S=スタート G=ゴール #=かべ .=ゆか *=ほし（ぜんぶ とってから ゴールする）
+// slots=ならべられる数  repeat=ならべた れつを くりかえす回数（"?" は こどもが じぶんで きめる）
 const LEVELS = [
   { slots: 4, map: ["...", "S.G", "..."] },
   { slots: 6, map: ["S..", "...", "..G"] },
@@ -73,15 +79,23 @@ const LEVELS = [
   { slots: 2, repeat: 3, map: ["S.##", "#..#", "##..", "###G"] },
   { slots: 4, repeat: 2, map: [".....", "S#.#G"] },
   { slots: 3, repeat: 3, map: ["S..####", "##...##", "####...", "######G"] },
+  { slots: 12, map: ["S.#*", "..#.", "*...", "##.G"] },
+  { slots: 14, map: ["S..*", ".##.", "....", "*#.G"] },
+  { slots: 14, map: ["S#*..", ".#.#.", ".#.#.", "...#G"] },
+  { slots: 16, map: ["*.S.*", "#.#.#", "..#..", ".###.", "..G.."] },
+  { slots: 1, repeat: "?", map: ["S....G"] },
+  { slots: 2, repeat: "?", map: ["###.G", "##..#", "#..##", "..###", "S####"] },
+  { slots: 4, repeat: "?", map: ["*#*#*#", "S....G"] },
+  { slots: 3, repeat: "?", map: ["S.##", "#*##", "#..#", "##*#", "##..", "###*", "###G"] },
+  { slots: 22, map: ["*..#*", ".#...", "..S#.", "#.#..", "*...G"] },
+  { slots: 4, repeat: "?", map: ["#*.*.*.", "S.*.*.G"] },
 ];
+const MAX_TIMES = 9;
 
 let stepMs = 450;
-let stage = 0, program = [], pos, running = false, runId = 0;
+let stage = 0, program = [], times = 1, stars = new Set(), pos, running = false, runId = 0;
 
-// クリアの記録はこのブラウザの中だけに保存する（使えない設定でも遊べる）
-const KEY = "robot-cleared";
-let cleared = [];
-try { cleared = JSON.parse(localStorage.getItem(KEY)) || []; } catch {}
+const cleared = () => Kids.data().robotCleared ?? [];
 
 function find(map, mark) {
   const r = map.findIndex(row => row.includes(mark));
@@ -95,11 +109,13 @@ function move(map, p, key) {
 
 function drawStages() {
   $("stages").innerHTML = "";
+  const clearedNow = cleared(), now = Kids.level("robot", LEVELS.length);
   LEVELS.forEach((level, i) => {
     const b = document.createElement("button");
-    const done = cleared.includes(i);
-    b.innerHTML = `${i + 1}<small>${done ? "できた" : level.repeat ? "くりかえし" : ""}</small>`;
+    const done = clearedNow.includes(i);
+    b.innerHTML = `${i + 1}<small>${done ? "できた" : level.repeat ? "くりかえし" : level.map.join("").includes("*") ? "ほし" : ""}</small>`;
     b.classList.toggle("done", done);
+    b.classList.toggle("now", i === now);
     b.onclick = () => open(i);
     $("stages").append(b);
   });
@@ -109,12 +125,13 @@ function drawBoard() {
   const { map } = LEVELS[stage];
   const cols = map[0].length;
   $("board").style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
-  $("board").style.maxWidth = Math.min(cols * 68, 380) + "px";
+  $("board").style.maxWidth = Math.min(cols * 68, 380, cols * 380 / map.length) + "px";
   $("board").innerHTML = "";
   map.forEach((row, r) => [...row].forEach((cell, c) => {
     const d = document.createElement("div");
     if (cell === "#") d.className = "wall";
     if (cell === "G") d.textContent = "🏁";
+    if (cell === "*" && !stars.has(`${r},${c}`)) d.textContent = "⭐";
     if (pos.r === r && pos.c === c) { d.className = "robot"; d.textContent = "🤖"; }
     $("board").append(d);
   }));
@@ -143,13 +160,18 @@ function drawProgram(mark = -1, kind = "now") {
   }
   for (const b of $("arrows").children) b.disabled = running || program.length >= slots;
   $("run").disabled = $("clear").disabled = running || !program.length;
+  $("timesText").textContent = `${times}かい くりかえす`;
+  $("less").disabled = running || times <= 1;
+  $("more").disabled = running || times >= MAX_TIMES;
 }
 
 // ならべかえたら、ロボットを スタートに もどす
 function edited() {
   pos = find(LEVELS[stage].map, "S");
+  stars = new Set();
   $("message").textContent = "";
   $("tools").hidden = $("arrows").hidden = false;
+  $("times").hidden = LEVELS[stage].repeat !== "?";
   $("next").hidden = true;
   drawBoard();
   drawProgram();
@@ -160,12 +182,15 @@ function open(i) {
   running = false;
   stage = i;
   program = [];
+  times = 1;
   const { repeat } = LEVELS[i];
-  $("title").textContent = `ステージ ${i + 1}` + (repeat ? `：ならべた れつを ${repeat}かい くりかえすよ` : "");
+  $("title").textContent = `ステージ ${i + 1}` + (repeat === "?" ? "：なんかい くりかえすか きめよう" : repeat ? `：ならべた れつを ${repeat}かい くりかえすよ` : "");
   $("select").hidden = true;
   $("play").hidden = false;
   edited();
-  $("message").textContent = "やじるしを おしてね。ならべた やじるしを おすと けせるよ";
+  $("message").textContent = LEVELS[i].map.join("").includes("*")
+    ? "ほしを ぜんぶ とってから、ゴールへ いこう"
+    : "やじるしを おしてね。ならべた やじるしを おすと けせるよ";
 }
 
 function finish(text, mark) {
@@ -175,7 +200,9 @@ function finish(text, mark) {
 }
 
 async function run() {
-  const { map, repeat = 1 } = LEVELS[stage];
+  const { map } = LEVELS[stage];
+  const repeat = LEVELS[stage].repeat === "?" ? times : LEVELS[stage].repeat ?? 1;
+  const starCount = map.join("").split("*").length - 1;
   const goal = find(map, "G");
   const id = ++runId;
   edited();
@@ -189,18 +216,23 @@ async function run() {
       const to = move(map, pos, program[i]);
       if (!to) return finish(`${i + 1}ばんめの やじるしで ぶつかったよ。なおしてみよう`, i);
       pos = to;
+      if (map[pos.r][pos.c] === "*") stars.add(`${pos.r},${pos.c}`);
       drawBoard();
-      if (pos.r === goal.r && pos.c === goal.c) return win();
+      if (pos.r === goal.r && pos.c === goal.c && stars.size === starCount) return win();
     }
   }
-  finish("ゴールまで いけなかったよ。どこを なおすと いいかな？", -1);
+  finish(stars.size < starCount
+    ? `ほしが あと ${starCount - stars.size}こ のこっているよ。どこを なおすと いいかな？`
+    : "ゴールまで いけなかったよ。どこを なおすと いいかな？", -1);
 }
 
 function win() {
   finish("ゴール！ やったね！", -1);
-  if (!cleared.includes(stage)) cleared.push(stage);
-  try { localStorage.setItem(KEY, JSON.stringify(cleared)); } catch {}
-  $("tools").hidden = $("arrows").hidden = true;
+  Kids.record("robot", stage, 1, "クリア");
+  Kids.change(d => { d.robotCleared = [...new Set([...(d.robotCleared ?? []), stage])]; });
+  const next = Math.min(stage + 1, LEVELS.length - 1);
+  if (next > Kids.level("robot", LEVELS.length)) Kids.setLevel("robot", next);
+  $("tools").hidden = $("arrows").hidden = $("times").hidden = true;
   $("next").textContent = stage + 1 < LEVELS.length ? "つぎの ステージへ" : "ステージを えらぶ";
   $("next").hidden = false;
   $("next").focus();
@@ -221,6 +253,8 @@ for (const key of ["L", "U", "D", "R"]) {
   b.onclick = () => { program.push(key); edited(); };
   $("arrows").append(b);
 }
+$("less").onclick = () => { times--; edited(); };
+$("more").onclick = () => { times++; edited(); };
 $("run").onclick = run;
 $("clear").onclick = () => { program = []; edited(); };
 $("quit").onclick = backToSelect;

@@ -58,20 +58,21 @@
     <button class="big" id="next" hidden>つぎへ</button>
   </section>
 
-  <section id="result" hidden>
-    <h1 id="resultTitle"></h1>
-    <p id="score" style="font-size:24px"></p>
-    <button class="big" id="again">もういちど</button>
-  </section>
+  <section id="result" hidden></section>
 </main>
+<script src="../profile.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 // max=かぞえる もんだいで だす コインの まいすう（コインごとの さいだい）
-// price=おかいものの ねだん [いちばん やすい, いちばん たかい, きざみ]
+// price=おかいものの ねだん [いちばん やすい, いちばん たかい, きざみ]  shop=おみせの しなものの ばんごう
 const LEVELS = [
-  { name: "10えんと 1えん", max: { 10: 5, 1: 6 }, price: [11, 59, 1] },
-  { name: "50えんと 5えんも", max: { 50: 1, 10: 4, 5: 1, 1: 4 }, price: [12, 99, 1] },
-  { name: "500えんまで ぜんぶ", max: { 500: 1, 100: 4, 50: 1, 10: 4, 5: 1, 1: 3 }, price: [110, 990, 10] },
+  { name: "1えんだけ", max: { 1: 10 }, price: [3, 10, 1], shop: 0 },
+  { name: "10えんだけ", max: { 10: 9 }, price: [20, 90, 10], shop: 1 },
+  { name: "10えんと 1えん", max: { 10: 3, 1: 5 }, price: [11, 39, 1], shop: 0 },
+  { name: "5えんも", max: { 10: 4, 5: 1, 1: 4 }, price: [12, 59, 1], shop: 0 },
+  { name: "50えんも", max: { 50: 1, 10: 4, 5: 1, 1: 4 }, price: [51, 99, 1], shop: 1 },
+  { name: "100えんと 10えん", max: { 100: 4, 10: 5 }, price: [110, 490, 10], shop: 2 },
+  { name: "500えんまで ぜんぶ", max: { 500: 1, 100: 4, 50: 1, 10: 4, 5: 1, 1: 3 }, price: [110, 990, 10], shop: 2 },
 ];
 const TOTALS = { count: 10, shop: 5 };
 const ITEMS = [
@@ -97,6 +98,8 @@ const kinds = lv => Object.keys(LEVELS[lv].max).map(Number).sort((a, b) => b - a
 
 // かぞえる もんだい：2しゅるい いじょうの コインを、おおきい じゅんに ならべる
 function makeCoins(lv) {
+  const [k, ...others] = kinds(lv);
+  if (!others.length) return Array(2 + rand(LEVELS[lv].max[k] - 1)).fill(k); // 1しゅるいだけの レベル
   while (true) {
     const coins = kinds(lv).flatMap(k => Array(rand(LEVELS[lv].max[k] + 1)).fill(k));
     if (new Set(coins).size >= 2 && coins.length >= 3) return coins;
@@ -105,7 +108,7 @@ function makeCoins(lv) {
 
 function makeQuestions(m, lv) {
   const list = [], used = new Set();
-  const items = shuffle([...ITEMS[lv]]);
+  const items = shuffle([...ITEMS[LEVELS[lv].shop]]);
   while (list.length < TOTALS[m]) {
     let q;
     if (m === "count") {
@@ -115,7 +118,8 @@ function makeQuestions(m, lv) {
       const [min, max, step] = LEVELS[lv].price;
       q = { price: min + step * rand((max - min) / step + 1), item: items[list.length] };
     }
-    if (used.has(q.price)) continue;
+    if (q.price === list.at(-1)?.price) continue;
+    if (used.has(q.price) && kinds(lv).length > 1) continue; // 1しゅるいだけだと かずが たりないので くりかえしも ゆるす
     used.add(q.price);
     list.push(q);
   }
@@ -127,11 +131,12 @@ function makeChoices(coins) {
   const total = sum(coins);
   const near = [...new Set(coins)].flatMap(k => [total + k, total - k]);
   const wrong = new Set(shuffle([...near, coins.length]).filter(v => v > 0 && v !== total));
-  for (let d = 1; wrong.size < 3; d++) wrong.add(total + d);
+  for (let d = 1; wrong.size < 3; d++) wrong.add(total + d * Math.min(...coins));
   return shuffle([total, ...[...wrong].slice(0, 3)]);
 }
 
 function coinHint(coins) {
+  if (new Set(coins).size === 1) return `${coins[0]}、${coins[0] * 2}、${coins[0] * 3}… と、1まいずつ かぞえてみよう`;
   return [...new Set(coins)].map(k => {
     const n = coins.filter(c => c === k).length;
     return `${k}えんが ${n}まいで ${k * n}えん`;
@@ -244,36 +249,23 @@ function startGame(m, lv) {
   ask();
 }
 
-// 記録はこのブラウザの中だけに保存する（使えない設定でも遊べる）
-const bestKey = (m, lv) => `money-best-${m}-${lv}`;
-function loadBest(m, lv) { try { return Number(localStorage.getItem(bestKey(m, lv))) || 0; } catch { return 0; } }
-function saveBest(m, lv, n) { try { localStorage.setItem(bestKey(m, lv), n); } catch {} }
-
 function toStart() {
   for (const m of ["count", "shop"]) {
-    $(m + "Levels").innerHTML = "";
-    LEVELS.forEach((lv, i) => {
-      const b = document.createElement("button");
-      const best = loadBest(m, i);
-      b.className = "big";
-      b.innerHTML = lv.name + (best ? `<small>いちばん よかったのは ${best}もん</small>` : "");
-      b.onclick = () => startGame(m, i);
-      $(m + "Levels").append(b);
-    });
+    Kids.drawLevels($(m + "Levels"), "money-" + m, LEVELS, n => `さいこう ${n}もん`, i => startGame(m, i));
   }
   show("start");
 }
 
 $("pay").onclick = pay;
 $("quit").onclick = toStart;
-$("again").onclick = toStart;
 $("next").onclick = () => {
   index++;
   if (index < TOTALS[mode]) return ask();
-  const best = Math.max(loadBest(mode, level), firstTry);
-  saveBest(mode, level, best);
-  $("resultTitle").textContent = `${TOTALS[mode]}もん できたね！`;
-  $("score").textContent = `1かいで できたのは ${firstTry}もん（いちばん よかったのは ${best}もん）`;
+  Kids.finish($("result"), {
+    game: "money-" + mode, lv: level, levels: LEVELS, score: firstTry, log: `${firstTry}/${TOTALS[mode]}もん`,
+    up: firstTry >= TOTALS[mode] * 0.8, down: firstTry <= TOTALS[mode] * 0.3, title: `${TOTALS[mode]}もん できたね！`,
+    text: best => `1かいで できたのは ${firstTry}もん（さいこう ${best}もん）`, start: lv => startGame(mode, lv), back: toStart,
+  });
   show("result");
 };
 toStart();

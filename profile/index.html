@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>なまえ・きろく</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  h2 { font-size: 22px; margin: 26px 0 8px; }
+  form { background: #fff; border: 3px solid #a9cdf0; border-radius: 16px; padding: 14px; }
+  label { display: block; font-size: 18px; margin: 8px 0; }
+  input, select { font: inherit; font-size: 22px; padding: 8px; width: 160px; border: 2px solid #6b8fb5; border-radius: 10px; background: #fff; color: inherit; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 12px; font-size: 17px; }
+  td { padding: 9px; border-bottom: 1px solid #d5e6f7; text-align: left; }
+  td:last-child { text-align: right; white-space: nowrap; }
+  #delete { background: none; border: 0; color: #c62828; padding: 14px; font-size: 17px; }
+  #note { font-size: 15px; }
+</style>
+</head>
+<body data-no-badge>
+<main>
+  <a class="back" href="../">← もどる</a>
+  <h1>なまえ・きろく</h1>
+  <div id="people" class="people"></div>
+  <form id="form">
+    <b id="formTitle"></b>
+    <label>なまえ（イニシャル） <input id="name" maxlength="3" required autocomplete="off"></label>
+    <label>ねんれい <select id="age"></select></label>
+    <button class="big" id="save"></button>
+  </form>
+  <p id="note">ほぞんするのは、この きかいの この ブラウザの なかだけです。</p>
+  <section id="records" hidden>
+    <h2>いまの レベル</h2>
+    <table id="levels"></table>
+    <h2>さいきんの きろく</h2>
+    <table id="log"></table>
+    <button id="delete">この なまえと きろくを けす</button>
+  </section>
+</main>
+<script src="../profile.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let editing = Kids.current(); // null なら あたらしく ついか
+
+for (let a = 5; a <= 12; a++) $("age").add(new Option(`${a}さい`, a));
+
+function row(table, left, right) {
+  const tr = table.insertRow();
+  tr.insertCell().textContent = left;
+  tr.insertCell().textContent = right;
+}
+const levelText = (g, lv) => `${g === "robot" ? "ステージ" : "レベル"}${lv + 1}`;
+
+function draw() {
+  $("people").innerHTML = "";
+  for (const p of Kids.list()) {
+    const b = document.createElement("button");
+    b.textContent = `${p.name}（${p.age}さい）`;
+    b.setAttribute("aria-pressed", p.id === editing?.id);
+    b.onclick = () => { Kids.select(p.id); editing = p; draw(); };
+    $("people").append(b);
+  }
+  if (Kids.list().length) {
+    const b = document.createElement("button");
+    b.textContent = "＋ ついか";
+    b.setAttribute("aria-pressed", !editing);
+    b.onclick = () => { editing = null; draw(); };
+    $("people").append(b);
+  }
+  $("formTitle").textContent = editing ? "なまえ・ねんれいを かえる" : "あたらしく ついかする";
+  $("save").textContent = editing ? "かえる" : "ついかする";
+  $("name").value = editing?.name ?? "";
+  $("age").value = editing?.age ?? 6;
+  $("records").hidden = !editing;
+  $("levels").innerHTML = $("log").innerHTML = "";
+  if (!editing) return;
+  for (const g in Kids.GAMES) row($("levels"), Kids.GAMES[g].name, levelText(g, Kids.level(g)));
+  const log = Kids.data().log.slice(0, 30);
+  if (!log.length) row($("log"), "まだ ありません", "");
+  for (const e of log) {
+    const d = new Date(e.t);
+    row($("log"), `${d.getMonth() + 1}/${d.getDate()}　${Kids.GAMES[e.g]?.name ?? e.g}`, `${levelText(e.g, e.lv)}　${e.text}`);
+  }
+}
+
+$("form").onsubmit = e => {
+  e.preventDefault();
+  const name = $("name").value.trim(), age = Number($("age").value);
+  if (!name) return;
+  const ok = editing ? Kids.update(editing.id, name, age) : Kids.add(name, age);
+  if (!ok) { $("note").textContent = "この ブラウザでは ほぞん できませんでした。"; return; }
+  editing = Kids.current();
+  draw();
+};
+$("delete").onclick = () => {
+  if (!confirm(`${editing.name} の なまえと きろくを ぜんぶ けします。よいですか？`)) return;
+  Kids.remove(editing.id);
+  editing = null;
+  draw();
+};
+draw();
+</script>
+</body>
+</html>

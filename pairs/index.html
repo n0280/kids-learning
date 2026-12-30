@@ -41,13 +41,9 @@
     <div id="cards"></div>
   </section>
 
-  <section id="result" hidden>
-    <h1 id="resultTitle"></h1>
-    <p id="score" style="font-size:24px"></p>
-    <button class="big" id="retry">もういちど</button>
-    <button class="big" id="again">えらびなおす</button>
-  </section>
+  <section id="result" hidden></section>
 </main>
+<script src="../profile.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const PICTURES = [..."🐶🐱🐰🐼🦁🐸🐵🐧🍎🍌🍓🍇🚗🚀⚽🌻"].map(p => [p, p]);
@@ -55,10 +51,12 @@ const PICTURES = [..."🐶🐱🐰🐼🦁🐸🐵🐧🍎🍌🍓🍇🚗🚀�
 const HIRA = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふほまみむめもやゆよらりるれろわをん";
 const KANA = [...HIRA].map(h => [h, String.fromCharCode(h.charCodeAt(0) + 0x60)]);
 const LEVELS = [
-  { name: "え", pairs: 6, set: PICTURES },
-  { name: "え", pairs: 8, set: PICTURES },
-  { name: "ひらがなと カタカナ", pairs: 6, set: KANA },
-  { name: "ひらがなと カタカナ", pairs: 8, set: KANA },
+  { name: "え", note: "8まい", pairs: 4, set: PICTURES },
+  { name: "え", note: "12まい", pairs: 6, set: PICTURES },
+  { name: "え", note: "16まい", pairs: 8, set: PICTURES },
+  { name: "ひらがなと カタカナ", note: "12まい", pairs: 6, set: KANA },
+  { name: "ひらがなと カタカナ", note: "16まい", pairs: 8, set: KANA },
+  { name: "ひらがなと カタカナ", note: "20まい", pairs: 10, set: KANA },
 ];
 
 let backMs = 1200; // ちがった カードを うらに もどすまでの 時間
@@ -147,19 +145,20 @@ function flip(card) {
   }
 }
 
-// 記録（いちばん すくない かいすう）はこのブラウザの中だけに保存する
-function loadBest(lv) { try { return Number(localStorage.getItem("pairs-best-" + lv)) || 0; } catch { return 0; } }
-function saveBest(lv, n) { try { localStorage.setItem("pairs-best-" + lv, n); } catch {} }
-
 function finish() {
+  const { pairs } = LEVELS[level];
   if (players === 1) {
-    const best = Math.min(loadBest(level) || Infinity, turns);
-    saveBest(level, best);
-    $("resultTitle").textContent = "ぜんぶ そろった！";
-    $("score").textContent = `${turns}かいで できたよ（いちばん すくないのは ${best}かい）`;
-  } else {
-    $("resultTitle").textContent = got[0] === got[1] ? "ひきわけ！" : `${got[0] > got[1] ? 1 : 2}ばんの ひとの かち！`;
-    $("score").textContent = `1ばん ${got[0]}くみ ・ 2ばん ${got[1]}くみ`;
+    Kids.finish($("result"), {
+      game: "pairs", lv: level, levels: LEVELS, score: turns, fewer: true, log: `${turns}かい`,
+      up: turns <= pairs * 2.5, down: turns > pairs * 5, title: "ぜんぶ そろった！",
+      text: best => `${turns}かいで できたよ（いちばん すくないのは ${best}かい）`, start: startGame, back: toStart,
+    });
+  } else { // ふたりの ときは 記録しない
+    $("result").innerHTML = `<h1>${got[0] === got[1] ? "ひきわけ！" : `${got[0] > got[1] ? 1 : 2}ばんの ひとの かち！`}</h1>
+      <p style="font-size:24px">1ばん ${got[0]}くみ ・ 2ばん ${got[1]}くみ</p>
+      <button class="big" id="retry">もういちど</button><button class="big plain" id="again">えらびなおす</button>`;
+    $("retry").onclick = () => startGame(level);
+    $("again").onclick = toStart;
   }
   show("result");
 }
@@ -169,15 +168,7 @@ function toStart() {
   for (const b of document.querySelectorAll("[data-players]")) {
     b.setAttribute("aria-pressed", Number(b.dataset.players) === players);
   }
-  $("levels").innerHTML = "";
-  LEVELS.forEach((lv, i) => {
-    const b = document.createElement("button");
-    const best = players === 1 && loadBest(i);
-    b.className = "big";
-    b.innerHTML = `${lv.name}<small>${lv.pairs * 2}まい${best ? `　いちばん すくないのは ${best}かい` : ""}</small>`;
-    b.onclick = () => startGame(i);
-    $("levels").append(b);
-  });
+  Kids.drawLevels($("levels"), "pairs", LEVELS, n => `さいこう ${n}かい`, startGame);
   show("start");
 }
 
@@ -185,8 +176,6 @@ for (const b of document.querySelectorAll("[data-players]")) {
   b.onclick = () => { players = Number(b.dataset.players); toStart(); };
 }
 $("quit").onclick = toStart;
-$("again").onclick = toStart;
-$("retry").onclick = () => startGame(level);
 toStart();
 </script>
 </body>

@@ -45,12 +45,9 @@
     <button class="big" id="next" hidden>つぎへ</button>
   </section>
 
-  <section id="result" hidden>
-    <h1>5もん できたね！</h1>
-    <p id="score" style="font-size:24px"></p>
-    <button class="big" id="again">もういちど</button>
-  </section>
+  <section id="result" hidden></section>
 </main>
+<script src="../profile.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const TOTAL = 5;
@@ -252,10 +249,6 @@ function answer(choice, button) {
   }
 }
 
-// 記録はこのブラウザの中だけに保存する（使えない設定でも遊べる）
-function loadBest(lv) { try { return Number(localStorage.getItem("story-best-" + lv)) || 0; } catch { return 0; } }
-function saveBest(lv, n) { try { localStorage.setItem("story-best-" + lv, n); } catch {} }
-
 function startGame(lv) {
   level = lv;
   questions = makeQuestions(lv);
@@ -265,25 +258,18 @@ function startGame(lv) {
   ask();
 }
 function toStart() {
-  $("levels").innerHTML = "";
-  LEVELS.forEach((lv, i) => {
-    const b = document.createElement("button");
-    const best = loadBest(i);
-    b.className = "big";
-    b.innerHTML = `${lv.name}<small>${lv.note}${best ? `　いちばん よかったのは ${best}もん` : ""}</small>`;
-    b.onclick = () => startGame(i);
-    $("levels").append(b);
-  });
+  Kids.drawLevels($("levels"), "story", LEVELS, n => `さいこう ${n}もん`, startGame);
   show("start");
 }
 $("quit").onclick = toStart;
-$("again").onclick = toStart;
 $("next").onclick = () => {
   index++;
   if (index < TOTAL) return ask();
-  const best = Math.max(loadBest(level), firstTry);
-  saveBest(level, best);
-  $("score").textContent = `まちがえずに できたのは ${firstTry}もん（いちばん よかったのは ${best}もん）`;
+  Kids.finish($("result"), {
+    game: "story", lv: level, levels: LEVELS, score: firstTry, log: `${firstTry}/${TOTAL}もん`,
+    up: firstTry >= TOTAL * 0.8, down: firstTry <= TOTAL * 0.3, title: `${TOTAL}もん できたね！`,
+    text: best => `まちがえずに できたのは ${firstTry}もん（さいこう ${best}もん）`, start: startGame, back: toStart,
+  });
   show("result");
 };
 toStart();
