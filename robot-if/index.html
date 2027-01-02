@@ -39,6 +39,7 @@
     <a class="back" href="../">← もどる</a>
     <h1>ロボットに めいれい</h1>
     <p>ロボットは じぶんで まえへ すすむよ。「もし 〜なら」を きめて、ゴールへ つれていこう</p>
+    <a class="card" id="lock" href="../robot/" hidden> <small>やじるしロボットを あそぶ</small></a>
     <div id="stages"></div>
   </section>
 
@@ -108,8 +109,11 @@ let stepMs = 420;
 let stage = 0, rules = {}, state, running = false, runId = 0;
 
 function drawStages() {
-  const now = Kids.level("robot-if", LEVELS.length);
+  const now = Kids.level("robot-if", LEVELS.length), left = Kids.locked("robot-if");
   $("stages").innerHTML = "";
+  $("lock").hidden = !left;
+  $("stages").hidden = left > 0;
+  $("lock").firstChild.textContent = `🔒 やじるしロボットを あと ${left}ステージ クリアすると あそべるよ`;
   LEVELS.forEach((level, i) => {
     const b = document.createElement("button");
     const done = Kids.best("robot-if", i) !== undefined;

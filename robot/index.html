@@ -93,7 +93,7 @@ const LEVELS = [
 const MAX_TIMES = 9;
 
 let stepMs = 450;
-let stage = 0, program = [], times = 1, stars = new Set(), pos, running = false, runId = 0;
+let stage = 0, program = [], times = 1, stars = new Set(), pos, running = false, runId = 0, opened = false;
 
 const cleared = () => Kids.data().robotCleared ?? [];
 
@@ -227,13 +227,15 @@ async function run() {
 }
 
 function win() {
-  finish("ゴール！ やったね！", -1);
+  const wasLocked = Kids.locked("robot-if") > 0;
   Kids.record("robot", stage, 1, "クリア");
+  opened = wasLocked && !Kids.locked("robot-if");
+  finish(opened ? "🎉 ぜんぶ クリア！「ロボットに めいれい」が あそべるように なったよ！" : "ゴール！ やったね！", -1);
   Kids.change(d => { d.robotCleared = [...new Set([...(d.robotCleared ?? []), stage])]; });
   const next = Math.min(stage + 1, LEVELS.length - 1);
   if (next > Kids.level("robot", LEVELS.length)) Kids.setLevel("robot", next);
   $("tools").hidden = $("arrows").hidden = $("times").hidden = true;
-  $("next").textContent = stage + 1 < LEVELS.length ? "つぎの ステージへ" : "ステージを えらぶ";
+  $("next").textContent = opened ? "「ロボットに めいれい」を あそぶ" : stage + 1 < LEVELS.length ? "つぎの ステージへ" : "ステージを えらぶ";
   $("next").hidden = false;
   $("next").focus();
 }
@@ -258,7 +260,7 @@ $("more").onclick = () => { times++; edited(); };
 $("run").onclick = run;
 $("clear").onclick = () => { program = []; edited(); };
 $("quit").onclick = backToSelect;
-$("next").onclick = () => stage + 1 < LEVELS.length ? open(stage + 1) : backToSelect();
+$("next").onclick = () => opened ? location.href = "../robot-if/" : stage + 1 < LEVELS.length ? open(stage + 1) : backToSelect();
 drawStages();
 </script>
 </body>

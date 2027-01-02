@@ -2,6 +2,7 @@
 // 年齢は「はじめのレベル」を決めるだけ。あとは成績で レベルが 上がり下がりする。
 const Kids = (() => {
   const PRE = "kids:";
+  // need = あそべるように なる 条件（その教材の ステージを いくつ クリアするか）
   // start = { 年齢: その年齢からの はじめのレベル（0が いちばん やさしい） }
   const GAMES = {
     "pairs": { name: "おなじの どれかな", start: { 5: 0, 6: 1, 7: 2 } },
@@ -12,7 +13,7 @@ const Kids = (() => {
     "story": { name: "ぶんしょうもんだい", start: { 5: 0, 8: 1 } },
     "words": { name: "ことばづくり", start: { 5: 0, 6: 1, 7: 3, 8: 4 } },
     "robot": { name: "やじるしロボット", start: { 5: 0, 6: 3, 7: 6, 8: 10 } },
-    "robot-if": { name: "ロボットに めいれい", start: { 5: 0 } },
+    "robot-if": { name: "ロボットに めいれい", start: { 5: 0 }, need: { game: "robot", stages: 20 } },
   };
   const LOG_MAX = 200;
 
@@ -54,6 +55,12 @@ const Kids = (() => {
       for (const [from, n] of Object.entries(GAMES[game].start)) if (age >= from) lv = n;
     }
     return Math.min(lv, count - 1);
+  }
+  // あそべるまでに あと いくつ クリアするか（0なら あそべる）。もう あそんだことが あれば しめない
+  function locked(game) {
+    const { need } = GAMES[game], keys = Object.keys(data().best);
+    if (!need || keys.some(k => k.startsWith(game + ":"))) return 0;
+    return Math.max(0, need.stages - keys.filter(k => k.startsWith(need.game + ":")).length);
   }
   const setLevel = (game, lv) => change(d => { d.levels[game] = lv; });
   const best = (game, lv) => data().best[`${game}:${lv}`];
@@ -127,5 +134,5 @@ const Kids = (() => {
     document.body.append(a);
   });
 
-  return { GAMES, list, current, select, add, update, remove, data, change, level, setLevel, best, record, drawLevels, finish };
+  return { GAMES, list, current, select, add, update, remove, data, change, level, locked, setLevel, best, record, drawLevels, finish };
 })();

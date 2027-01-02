@@ -9,6 +9,7 @@
   h2 { font-size: 24px; margin: 28px 0 10px; text-align: left; }
   #records { display: inline-block; padding: 8px; font-size: 18px; color: #1c5fa8; }
   .card { padding: 18px; margin: 10px 0; }
+  .card.locked { background: #e3e9f0; border-style: dashed; color: #55647a; }
 </style>
 </head>
 <body data-no-badge>
@@ -32,11 +33,27 @@
   <section>
     <h2>🤖 プログラミング</h2>
     <a class="card" href="robot/">やじるしロボット<small>やじるしを ならべて ゴールへ いこう</small></a>
-    <a class="card" href="robot-if/">ロボットに めいれい<small>「もし 〜なら」を きめて うごかそう</small></a>
+    <a class="card" href="robot-if/" data-game="robot-if">ロボットに めいれい<small>「もし 〜なら」を きめて うごかそう</small></a>
   </section>
 </main>
 <script src="profile.js"></script>
 <script>
+// まだ あそべない 教材に かぎを かける
+const lockCards = [...document.querySelectorAll("[data-game]")].map(a => ({ a, open: a.innerHTML, href: a.getAttribute("href") }));
+function drawLocks() {
+  for (const { a, open, href } of lockCards) {
+    const game = a.dataset.game, left = Kids.locked(game);
+    a.innerHTML = open;
+    a.classList.toggle("locked", left > 0);
+    a.setAttribute("href", href);
+    if (!left) continue;
+    const { need } = Kids.GAMES[game];
+    a.prepend("🔒 ");
+    a.querySelector("small").textContent = `${Kids.GAMES[need.game].name} あと ${left}ステージで あくよ`;
+    a.setAttribute("href", need.game + "/"); // かぎを あける 教材へ
+  }
+}
+
 // だれが あそぶかを えらぶ
 function drawPeople() {
   const box = document.getElementById("people"), now = Kids.current();
@@ -49,8 +66,10 @@ function drawPeople() {
     box.append(b);
   }
   document.getElementById("records").textContent = Kids.list().length ? "なまえ・きろくを みる" : "なまえを いれて きろくを のこす";
+  drawLocks();
 }
 drawPeople();
+addEventListener("pageshow", drawPeople); // 「もどる」で かえってきたときも かきなおす
 </script>
 </body>
 </html>
