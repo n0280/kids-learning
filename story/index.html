@@ -134,13 +134,13 @@ let level = 0, questions = [], index = 0, step = 0, firstTry = 0, missed = false
 function makeQuestion(form, big) {
   const plus = form.op === "+";
   let x, y;
-  if (plus) {
+  do if (plus) {
     x = big ? between(5, 9) : between(2, 9);
     y = big ? between(2, x - 1) : between(1, Math.min(x - 1, 10 - x));
   } else {
     x = big ? between(8, 15) : between(3, 10);
     y = big ? between(Math.max(2, x - 9), Math.min(9, x - 1)) : between(1, x - 1);
-  }
+  } while (form.unit === "にん" && (y < 3 || x - y < 3)); // 1と2は「ひとり・ふたり」と よむので つかわない
   let z; // つかわない かずが ある もんだいだけで きめる（ちいさい かずだと えらべないため）
   if (form.extra) do z = between(2, x - 1); while (z === y);
   const [p, q] = shuffle([...PEOPLE]), [f, g] = shuffle([...FOODS]), [s] = shuffle([...PAPERS]);
@@ -151,7 +151,7 @@ function makeQuestion(form, big) {
   const formulas = [formula(form.op, y), formula(plus ? "-" : "+", y)];
   if (form.extra) formulas.push(formula("+", z), formula("-", z));
   const other = plus ? x - y : x + y; // たしざんと ひきざんを まちがえた 答え
-  const wrong = new Set([other, ...shuffle([answer + 1, answer - 1, answer + 2, x])].filter(n => n > 0 && n !== answer));
+  const wrong = new Set([other, ...shuffle([answer + 1, answer - 1, answer + 2, x, ...(answer < 4 ? [answer + 3] : [])])].filter(n => n > (form.unit === "にん" ? 2 : 0) && n !== answer));
   return {
     form, x, y, answer, lines: form.text(v),
     hint: typeof form.hint === "function" ? form.hint(v) : form.hint,
@@ -219,7 +219,7 @@ function answer(choice, button) {
   if (choice === q.steps[step].right) {
     if (step < 2) {
       step++;
-      $("message").textContent = "そのとおり！";
+      $("message").textContent = step === 1 ? "せいかい！ つぎは しきを えらぼう" : "せいかい！ つぎは こたえを えらぼう";
       return askStep();
     }
     if (!missed) firstTry++;

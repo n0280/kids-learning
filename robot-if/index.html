@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ロボットに めいれい</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  #stages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  #stages button { min-height: 64px; font-size: 28px; background: #fff; border: 3px solid #a9cdf0; border-radius: 16px; }
+  #stages button.done { background: #ffe9a0; border-color: #e0b020; }
+  #stages button.now { border: 5px solid #ff9838; }
+  #stages small { display: block; min-height: 20px; font-size: 14px; }
+  #title { font-size: 22px; margin: 4px 0 8px; }
+  #board { display: grid; gap: 4px; margin: 0 auto; }
+  #board div { position: relative; aspect-ratio: 1; display: grid; place-items: center; background: #fff; border-radius: 8px; font-size: 28px; }
+  #board .wall { background: #6b7f99; }
+  .red { background: #f28b82 !important; }
+  .blue { background: #7fb2f0 !important; }
+  #board .robot { outline: 4px solid #ff9838; }
+  #board .robot b { position: absolute; inset: 0; font-size: 15px; line-height: 1; color: #b34700; }
+  #board .robot b::before { content: "▲"; position: absolute; top: 1px; left: 0; right: 0; }
+  #message { min-height: 54px; margin: 8px 0; font-size: 19px; font-weight: bold; line-height: 1.4; }
+  .rule { background: #fff; border: 3px solid #a9cdf0; border-radius: 14px; padding: 8px; margin: 8px 0; }
+  .rule.now { border-color: #ff9838; background: #fff4df; }
+  .rule p { margin: 0 0 6px; font-size: 18px; font-weight: bold; }
+  .rule p span { display: inline-block; padding: 2px 10px; border-radius: 8px; }
+  .rule p .wall { background: #6b7f99; color: #fff; }
+  .rule div { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+  .rule button { min-height: 52px; padding: 2px; font-size: 16px; background: #eef7ff; border: 3px solid #a9cdf0; border-radius: 12px; }
+  .rule button[aria-pressed="true"] { background: #2f80d0; border-color: #2f80d0; color: #fff; }
+  button:disabled { cursor: default; }
+  #run:disabled { opacity: .4; }
+</style>
+</head>
+<body>
+<main>
+  <section id="select">
+    <a class="back" href="../">← もどる</a>
+    <h1>ロボットに めいれい</h1>
+    <p>ロボットは じぶんで まえへ すすむよ。「もし 〜なら」を きめて、ゴールへ つれていこう</p>
+    <div id="stages"></div>
+  </section>
+
+  <section id="play" hidden>
+    <button class="back" id="quit" style="background:none;border:0">← ステージを えらぶ</button>
+    <div id="title"></div>
+    <div id="board" role="img"></div>
+    <div id="message" role="status"></div>
+    <div id="rules"></div>
+    <button class="big" id="run">うごかす</button>
+    <button class="big" id="next" hidden></button>
+  </section>
+</main>
+<script src="../profile.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+// S=スタート G=ゴール #=かべ .=ゆか r=あかい ゆか b=あおい ゆか *=ほし
+// dir=はじめの むき（0うえ 1みぎ 2した 3ひだり）  rules=こどもが きめる「もし」
+const LEVELS = [
+  { dir: 1, rules: ["wall"], map: [".S..", "#.#.", ".G..", "...."] },
+  { dir: 3, rules: ["wall"], map: [".....", ".G#.#", "...S.", "..##.", "..#.."] },
+  { dir: 0, rules: ["red"], map: ["#rr.", "....", ".GS.", ".#.."] },
+  { dir: 0, rules: ["red"], map: ["..rr.", ".#S..", "..#..", ".....", ".G.r#"] },
+  { dir: 1, rules: ["wall", "red"], map: ["...#.", "#....", ".r...", "S#rG.", "#.##."] },
+  { dir: 3, rules: ["red", "blue"], map: ["b...S", ".#...", ".....", "b...r", "..#Gr"] },
+  { dir: 1, rules: ["wall", "red"], map: ["S*r##", "#G.r.", "...#.", ".....", "##..."] },
+  { dir: 0, rules: ["red", "blue"], map: [".#.#..", "G..#..", "*.r..r", "......", "b.b...", "...#.S"] },
+  { dir: 1, rules: ["wall", "red"], map: ["....#.", "..r...", "#....#", "S..##.", ".#..#.", "##.G*r"] },
+  { dir: 0, rules: ["wall", "red", "blue"], map: ["......", "##S...", "....b.", ".#..*r", "...#.r", ".#..Gb"] },
+  { dir: 0, rules: ["wall", "red", "blue"], map: ["..#br.", ".##...", ".#...r", ".....*", "..#.G.", "#bS..*"] },
+  { dir: 1, rules: ["wall", "red", "blue"], map: ["r.#..S", "...#..", ".*...b", "G#....", "#....*", ".#..rb"] },
+];
+
+// ENGINE
+const TURN = { straight: 0, right: 1, back: 2, left: 3 };
+const STEP = [[-1, 0], [0, 1], [1, 0], [0, -1]];
+const COLOR = { r: "red", b: "blue" };
+function begin(level) {
+  const r = level.map.findIndex(row => row.includes("S"));
+  return { r, c: level.map[r].indexOf("S"), d: level.dir, fresh: true, stars: [] };
+}
+// 1つぶんだけ うごかす。色の ゆかに のったら まがる → まえが かべなら まがる → まえへ すすむ
+function tick({ map }, s, rules) {
+  const color = s.fresh && COLOR[map[s.r][s.c]];
+  if (color && rules[color]) return { ...s, d: (s.d + TURN[rules[color]]) % 4, fresh: false, used: color };
+  const r = s.r + STEP[s.d][0], c = s.c + STEP[s.d][1], cell = map[r]?.[c];
+  if (cell === undefined || cell === "#") {
+    if (!rules.wall) return { ...s, end: "wall" };
+    return { ...s, d: (s.d + TURN[rules.wall]) % 4, fresh: false, used: "wall" };
+  }
+  const key = `${r},${c}`;
+  const stars = cell === "*" && !s.stars.includes(key) ? [...s.stars, key] : s.stars;
+  const goal = cell === "G" && stars.length === map.join("").split("*").length - 1;
+  return { r, c, d: s.d, fresh: true, stars, used: "go", end: goal ? "goal" : undefined };
+}
+const stateKey = s => [s.r, s.c, s.d, s.fresh, s.stars.length].join();
+// /ENGINE
+
+const RULES = {
+  wall: { html: 'もし <span class="wall">まえが かべ</span> なら', acts: ["right", "left", "back"] },
+  red: { html: 'もし <span class="red">● あかい ゆか</span> なら', acts: ["straight", "right", "left", "back"] },
+  blue: { html: 'もし <span class="blue">■ あおい ゆか</span> なら', acts: ["straight", "right", "left", "back"] },
+};
+const ACTS = { straight: "↑ まっすぐ", right: "↱ みぎ", left: "↰ ひだり", back: "↓ うしろ" };
+
+let stepMs = 420;
+let stage = 0, rules = {}, state, running = false, runId = 0;
+
+function drawStages() {
+  const now = Kids.level("robot-if", LEVELS.length);
+  $("stages").innerHTML = "";
+  LEVELS.forEach((level, i) => {
+    const b = document.createElement("button");
+    const done = Kids.best("robot-if", i) !== undefined;
+    b.innerHTML = `${i + 1}<small>${done ? "できた" : `もし ${level.rules.length}こ`}</small>`;
+    b.classList.toggle("done", done);
+    b.classList.toggle("now", i === now);
+    b.onclick = () => openStage(i);
+    $("stages").append(b);
+  });
+}
+
+function drawBoard() {
+  const { map } = LEVELS[stage], cols = map[0].length;
+  $("board").style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+  $("board").style.maxWidth = Math.min(cols * 64, 330, cols * 330 / map.length) + "px";
+  $("board").innerHTML = "";
+  map.forEach((row, r) => [...row].forEach((cell, c) => {
+    const d = document.createElement("div");
+    if (cell === "#") d.className = "wall";
+    if (COLOR[cell]) { d.className = COLOR[cell]; d.textContent = cell === "r" ? "●" : "■"; }
+    if (cell === "G") d.textContent = "🏁";
+    if (cell === "*" && !state.stars.includes(`${r},${c}`)) d.textContent = "⭐";
+    if (state.r === r && state.c === c) {
+      d.classList.add("robot");
+      d.innerHTML = `🤖<b style="transform:rotate(${state.d * 90}deg)"></b>`;
+    }
+    $("board").append(d);
+  }));
+  $("board").setAttribute("aria-label", `ロボットは うえから${state.r + 1} ひだりから${state.c + 1}、${["うえ", "みぎ", "した", "ひだり"][state.d]}むき`);
+}
+
+function drawRules(used) {
+  $("rules").innerHTML = "";
+  for (const key of LEVELS[stage].rules) {
+    const box = document.createElement("div");
+    box.className = "rule" + (key === used ? " now" : "");
+    box.innerHTML = `<p>${RULES[key].html}</p><div></div>`;
+    for (const act of RULES[key].acts) {
+      const b = document.createElement("button");
+      b.textContent = ACTS[act];
+      b.disabled = running;
+      b.setAttribute("aria-pressed", rules[key] === act);
+      b.onclick = () => { rules[key] = act; reset(); };
+      box.lastChild.append(b);
+    }
+    $("rules").append(box);
+  }
+  $("run").disabled = running || LEVELS[stage].rules.some(k => !rules[k]);
+}
+
+function reset() {
+  state = begin(LEVELS[stage]);
+  $("message").textContent = "";
+  $("run").hidden = $("rules").hidden = false;
+  $("next").hidden = true;
+  drawBoard();
+  drawRules();
+}
+function openStage(i) {
+  runId++;
+  running = false;
+  stage = i;
+  rules = {};
+  $("title").textContent = `ステージ ${i + 1}`;
+  $("select").hidden = true;
+  $("play").hidden = false;
+  reset();
+  $("message").textContent = LEVELS[i].map.join("").includes("*")
+    ? "ほしを ぜんぶ とってから、ゴールへ いこう" : "▲の ほうへ すすむよ。どこで まがると いいかな？";
+}
+function stop(text) {
+  running = false;
+  $("message").textContent = text;
+  drawRules();
+}
+
+async function run() {
+  const level = LEVELS[stage], id = ++runId, seen = new Set();
+  reset();
+  running = true;
+  drawRules();
+  while (true) {
+    if (seen.has(stateKey(state))) return stop("おなじ ところを ぐるぐる まわっているよ。めいれいを かえてみよう");
+    seen.add(stateKey(state));
+    await new Promise(done => setTimeout(done, stepMs));
+    if (id !== runId) return; // とちゅうで ステージを かえた
+    state = tick(level, state, rules);
+    drawBoard();
+    drawRules(state.used);
+    if (state.end === "wall") return stop("かべで とまっちゃった。どこで まがれば いいかな？");
+    if (state.end === "goal") return win();
+  }
+}
+
+function win() {
+  stop("ゴール！ やったね！");
+  Kids.record("robot-if", stage, 1, "クリア");
+  const next = Math.min(stage + 1, LEVELS.length - 1);
+  if (next > Kids.level("robot-if", LEVELS.length)) Kids.setLevel("robot-if", next);
+  $("run").hidden = $("rules").hidden = true;
+  $("next").textContent = stage + 1 < LEVELS.length ? "つぎの ステージへ" : "ステージを えらぶ";
+  $("next").hidden = false;
+  $("next").focus();
+}
+function backToSelect() {
+  runId++;
+  running = false;
+  $("play").hidden = true;
+  $("select").hidden = false;
+  drawStages();
+}
+$("run").onclick = run;
+$("quit").onclick = backToSelect;
+$("next").onclick = () => stage + 1 < LEVELS.length ? openStage(stage + 1) : backToSelect();
+drawStages();
+</script>
+</body>
+</html>

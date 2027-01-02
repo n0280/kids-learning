@@ -49,7 +49,7 @@ function row(table, left, right) {
   tr.insertCell().textContent = left;
   tr.insertCell().textContent = right;
 }
-const levelText = (g, lv) => `${g === "robot" ? "ステージ" : "レベル"}${lv + 1}`;
+const levelText = (g, lv) => `${g.startsWith("robot") ? "ステージ" : "レベル"}${lv + 1}`;
 
 function draw() {
   $("people").innerHTML = "";

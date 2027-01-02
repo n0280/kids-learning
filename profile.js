@@ -10,7 +10,9 @@ const Kids = (() => {
     "money-count": { name: "おかね：いくらかな？", start: { 5: 0, 7: 1, 8: 3 } },
     "money-shop": { name: "おかね：おかいもの", start: { 5: 0, 7: 1, 8: 3 } },
     "story": { name: "ぶんしょうもんだい", start: { 5: 0, 8: 1 } },
+    "words": { name: "ことばづくり", start: { 5: 0, 6: 1, 7: 3, 8: 4 } },
     "robot": { name: "やじるしロボット", start: { 5: 0, 6: 3, 7: 6, 8: 10 } },
+    "robot-if": { name: "ロボットに めいれい", start: { 5: 0 } },
   };
   const LOG_MAX = 200;
 

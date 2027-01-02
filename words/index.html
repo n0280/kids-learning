@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ことばづくり</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  .big { margin: 10px 0; padding: 14px; }
+  #count { font-size: 18px; }
+  #picture { font-size: 110px; line-height: 1.25; }
+  #slots, #tiles { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 12px 0; }
+  #slots button, #tiles button { width: 64px; height: 64px; padding: 0; font-size: 34px; border-radius: 14px; background: #fff; border: 3px solid #a9cdf0; }
+  #slots button { border: 3px dashed #6b8fb5; }
+  #slots button.ok { background: #d6f2d0; border: 3px solid #4c9a3f; }
+  #tiles button:disabled { opacity: .2; }
+  button:disabled { cursor: default; }
+  #message { min-height: 34px; margin: 8px 0; font-size: 20px; font-weight: bold; }
+  #help { display: flex; justify-content: center; gap: 10px; }
+  #help button { min-height: 52px; padding: 8px 18px; font-size: 18px; background: #fff; border: 3px solid #a9cdf0; border-radius: 26px; }
+</style>
+</head>
+<body>
+<main>
+  <section id="start">
+    <a class="back" href="../">← もどる</a>
+    <h1>ことばづくり</h1>
+    <div id="levels"></div>
+  </section>
+
+  <section id="play" hidden>
+    <button class="back" id="quit" style="background:none;border:0">← えらびなおす</button>
+    <div id="count"></div>
+    <div id="picture" aria-hidden="true"></div>
+    <div id="slots"></div>
+    <div id="message" role="status"></div>
+    <div id="tiles"></div>
+    <div id="help">
+      <button id="speak">🔊 おとを きく</button>
+      <button id="hint">💡 1もじ おしえて</button>
+    </div>
+    <button class="big" id="next" hidden>つぎへ</button>
+  </section>
+
+  <section id="result" hidden></section>
+</main>
+<script src="../profile.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const TOTAL = 8;
+// 「え ことば」を ならべたもの。extra=まぜる よぶんな もじの かず
+const words = text => text.trim().split(/\s+/).map(w => w.split(":"));
+const LEVELS = [
+  { name: "2もじ", note: "ねこ", extra: 0, words: words("🐱:ねこ 🐶:いぬ 🐻:くま 🦀:かに 🐮:うし 🚢:ふね 👂:みみ 🍑:もも 🌰:くり 🍐:なし 🏠:いえ 👟:くつ ⭐:ほし 🐙:たこ 🦑:いか 🐴:うま 🐜:あり 🐢:かめ 🐵:さる 🍆:なす 🪑:いす") },
+  { name: "3もじ", note: "さかな", extra: 0, words: words("🐟:さかな 🌸:さくら 🚗:くるま 🍊:みかん 🍉:すいか 🦊:きつね 🐸:かえる ⏰:とけい ✂️:はさみ 🥁:たいこ 🍄:きのこ 🐬:いるか 🧹:ほうき") },
+  { name: "ながい ことば", note: "よぶんな もじも あるよ", extra: 2, words: words("🌻:ひまわり 🐔:にわとり 🦉:ふくろう ⚡:かみなり 🧦:くつした 🍠:さつまいも 🐌:かたつむり 🐞:てんとうむし 🌽:とうもろこし 🥬:はくさい") },
+  { name: "てんてんの ある ことば", note: "りんご", extra: 2, words: words("🍎:りんご 🍓:いちご 🍇:ぶどう 🐰:うさぎ 🐭:ねずみ 🥚:たまご 👓:めがね 🐑:ひつじ 🐳:くじら 🍙:おにぎり 👜:かばん 👒:ぼうし 🦐:えび 🐷:ぶた 🎆:はなび") },
+  { name: "ちいさい もじの ことば", note: "でんしゃ・らっぱ", extra: 2, words: words("🚃:でんしゃ 🚲:じてんしゃ 🥒:きゅうり 🥛:ぎゅうにゅう 🎃:かぼちゃ 🦋:ちょうちょ 🦖:きょうりゅう 🧼:せっけん 🏫:がっこう 🍵:おちゃ 🎺:らっぱ 🚒:しょうぼうしゃ 🏥:びょういん") },
+  { name: "カタカナ", note: "ロケット", extra: 2, words: words("🍌:バナナ 🍰:ケーキ 🚌:バス 🐼:パンダ 🦁:ライオン 🧀:チーズ 🚀:ロケット 🎹:ピアノ 🎸:ギター 📷:カメラ 🍩:ドーナツ 🍦:アイス 🐧:ペンギン 🦒:キリン 🦍:ゴリラ") },
+];
+// まちがえやすい もじの くみ。よぶんな もじは ここから さきに えらぶ
+const TWINS = ["かが", "きぎ", "くぐ", "けげ", "こご", "さざ", "しじ", "すず", "せぜ", "そぞ", "ただ", "ちぢ", "つづっ", "てで", "とど", "はばぱ", "ひびぴ", "ふぶぷ", "へべぺ", "ほぼぽ",
+  "やゃ", "ゆゅ", "よょ", "ぬめ", "ねれわ", "るろ", "あお", "いり", "まも",
+  "ハバパ", "ヒビピ", "ペベ", "シツッ", "ソンノ", "クケ", "コゴロ", "タダ", "トド", "スズ", "キギ", "ラフ", "アマ", "イト", "チテ", "ナメ", "カオ"];
+const HIRA = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわん";
+const KATA = "アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン";
+
+let level = 0, questions = [], index = 0, firstTry = 0, missed = false, tiles = [], slots = [];
+
+function shuffle(list) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+function makeTiles(word, extra) {
+  const letters = [...word];
+  const free = c => !letters.includes(c);
+  const twins = shuffle([...new Set(letters.flatMap(c => TWINS.filter(t => t.includes(c)).flatMap(t => [...t])))].filter(free));
+  const others = shuffle([...(/[ァ-ヶ]/.test(word) ? KATA : HIRA)].filter(c => free(c) && !twins.includes(c)));
+  const list = [...letters, ...[...twins, ...others].slice(0, extra)];
+  const same = new Set(list).size === 1; // 「もも」は どう ならべても おなじ
+  do shuffle(list); while (!same && list.join("").startsWith(word)); // はじめから できあがっているのを さける
+  return list;
+}
+
+function show(id) {
+  for (const s of ["start", "play", "result"]) $(s).hidden = s !== id;
+}
+// slots には tiles の ばんごう（あいていれば null）を 入れる
+function draw() {
+  $("slots").innerHTML = $("tiles").innerHTML = "";
+  slots.forEach((t, i) => {
+    const b = document.createElement("button");
+    b.textContent = t === null ? "" : tiles[t];
+    b.setAttribute("aria-label", `${i + 1}もじめ ${t === null ? "あいている" : tiles[t]}`);
+    const fixed = locked[i];
+    if (fixed) b.className = "ok";
+    b.disabled = t === null || fixed;
+    b.onclick = () => { slots[i] = null; draw(); };
+    $("slots").append(b);
+  });
+  tiles.forEach((c, t) => {
+    const b = document.createElement("button");
+    b.textContent = c;
+    b.disabled = slots.includes(t);
+    b.onclick = () => put(t);
+    $("tiles").append(b);
+  });
+}
+let locked = []; // あっていると わかった ところ
+
+function put(t) {
+  const i = slots.indexOf(null);
+  if (i < 0) return;
+  slots[i] = t;
+  $("message").textContent = "";
+  if (!slots.includes(null)) return check();
+  draw();
+}
+function check() {
+  const word = [...questions[index][1]];
+  locked = slots.map((t, i) => t !== null && tiles[t] === word[i]);
+  if (locked.every(Boolean)) {
+    if (!missed) firstTry++;
+    draw();
+    $("message").textContent = `せいかい！ 「${word.join("")}」`;
+    $("tiles").hidden = $("hint").hidden = true;
+    $("next").hidden = false;
+    $("next").focus();
+    speak();
+    return;
+  }
+  missed = true;
+  slots = slots.map((t, i) => locked[i] ? t : null);
+  $("message").textContent = locked.some(Boolean) ? "みどりの もじは あっているよ。のこりを かんがえよう" : "おしい！ もういちど ならべてみよう";
+  draw();
+}
+// つぎの 1もじを 正しく おく（ヒントを つかったら 1かいで できた ことには しない）
+function hint() {
+  const word = [...questions[index][1]];
+  const i = locked.findIndex(ok => !ok);
+  slots = slots.map((t, k) => locked[k] ? t : null);
+  slots[i] = tiles.findIndex((c, t) => c === word[i] && !slots.includes(t));
+  locked[i] = true;
+  missed = true;
+  $("message").textContent = `${i + 1}もじめは 「${word[i]}」だよ`;
+  if (!slots.includes(null)) return check();
+  draw();
+}
+function speak() {
+  if (!("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(questions[index][1]);
+  u.lang = "ja-JP";
+  u.rate = 0.7;
+  speechSynthesis.speak(u);
+}
+
+function ask() {
+  const [picture, word] = questions[index];
+  missed = false;
+  tiles = makeTiles(word, LEVELS[level].extra);
+  slots = Array(word.length).fill(null);
+  locked = slots.map(() => false);
+  $("count").textContent = `${index + 1}もんめ ／ ${TOTAL}もん`;
+  $("picture").textContent = picture;
+  $("message").textContent = "これは なにかな？ もじを じゅんばんに おしてね";
+  $("tiles").hidden = $("hint").hidden = false;
+  $("next").hidden = true;
+  draw();
+}
+function startGame(lv) {
+  level = lv;
+  questions = shuffle([...LEVELS[lv].words]).slice(0, TOTAL);
+  index = firstTry = 0;
+  show("play");
+  ask();
+}
+function toStart() {
+  Kids.drawLevels($("levels"), "words", LEVELS, n => `さいこう ${n}もん`, startGame);
+  show("start");
+}
+$("speak").hidden = !("speechSynthesis" in window);
+$("speak").onclick = speak;
+$("hint").onclick = hint;
+$("quit").onclick = toStart;
+$("next").onclick = () => {
+  index++;
+  if (index < TOTAL) return ask();
+  Kids.finish($("result"), {
+    game: "words", lv: level, levels: LEVELS, score: firstTry, log: `${firstTry}/${TOTAL}もん`,
+    up: firstTry >= TOTAL * 0.75, down: firstTry <= TOTAL * 0.25, title: `${TOTAL}もん できたね！`,
+    text: best => `1かいで できたのは ${firstTry}もん（さいこう ${best}もん）`, start: startGame, back: toStart,
+  });
+  show("result");
+};
+toStart();
+</script>
+</body>
+</html>
